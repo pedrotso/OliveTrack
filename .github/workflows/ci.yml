@@ -38,6 +38,9 @@ jobs:
       - name: Lint frontend
         if: matrix.workspace == 'frontend'
         run: npm run lint -w frontend
+      - name: Verify the PWA installation files
+        if: matrix.workspace == 'frontend'
+        run: npm run test:pwa -w frontend
       - name: Run backend unit tests
         if: matrix.workspace == 'backend'
         run: npm test
@@ -82,7 +85,7 @@ jobs:
         run: npm run db:deploy -w backend
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-      - name: Run API integration test
+      - name: Verify API health and PostgreSQL connectivity
         run: npm run test:integration -w backend
 
   backend-image:

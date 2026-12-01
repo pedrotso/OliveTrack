@@ -2,9 +2,18 @@
 
 Olive harvest management platform for the Project Management course (MIACD, DEI/FCTUC).
 
-The repository contains three npm workspaces: an offline-first PWA (`frontend`), a modular API (`backend`), and shared contracts (`shared`). The current skeleton uses a sample task workflow to demonstrate these foundations.
+The repository contains three npm workspaces: an offline-first PWA (`frontend`), a modular API (`backend`), and shared contracts (`shared`).
 
-The [project report](docs/report/report.pdf) and its [LaTeX sources](docs/report/) are in `docs/report`.
+The [project report](docs/report/report.pdf) and its [LaTeX sources](docs/report/) are in `docs/report`. See the [backend module guide](backend/README.md) for the API structure.
+
+## Implementation status
+
+| Issue | What is in place | Evidence |
+| --- | --- | --- |
+| **P2.1** | Pinned Node.js and npm, reproducible workspace installs, PostgreSQL Compose, backend Docker image and five required `main` checks. | All five checks passed on [PR #35](https://github.com/pedrotso/OliveTrack/pull/35). Clean install, build and local startup also passed. |
+| **P2.2** | Eleven NestJS domain modules with controller/service tests, API liveness, a branded PWA shell, protected workspace navigation and PostgreSQL integration checks. | Build, type checks, lint, unit tests, PostgreSQL integration and Docker startup passed locally. The PWA installed on desktop and a physical phone and opened offline on the phone. The updated GitHub workflow is pending its first pull-request run. |
+
+P3 adds the business data model and local prepared data. P4 adds the account, synchronisation and deployment behaviour. The [frontend test guide](frontend/README.md#install-and-test-on-a-physical-phone) covers the phone test. The [backend guide](backend/README.md#database-migrations) covers migrations and deployment.
 
 ## Stack
 
@@ -21,7 +30,7 @@ The [project report](docs/report/report.pdf) and its [LaTeX sources](docs/report
 OliveTrack/
 ├── package.json        # Workspaces and commands for the whole project
 ├── docker-compose.yml  # Local PostgreSQL 16 on port 5432
-├── frontend/           # React PWA, local data store and sync queue
+├── frontend/           # React PWA shell and protected navigation
 ├── backend/            # NestJS API, Prisma schema and migrations
 ├── shared/             # Shared types and validation schemas
 └── docs/
@@ -30,7 +39,9 @@ OliveTrack/
 
 ## Local development
 
-Use Node.js `24.22.3` from `.node-version`, npm `11.19.1` from `package.json`, and Docker with Compose. Run the following from the repository root.
+Use Node.js `24.22.3` from `.node-version`, npm `11.19.1` from `package.json`, and Docker with Compose. Start Docker Desktop on Windows and check that `docker info` can reach the server.
+
+Run the commands below from the repository root. In PowerShell, `Set-Location (git rev-parse --show-toplevel)` takes you there from a nested folder.
 
 1. Install the locked dependencies:
 
@@ -44,7 +55,7 @@ Use Node.js `24.22.3` from `.node-version`, npm `11.19.1` from `package.json`, a
    cp backend/.env.example backend/.env
    ```
 
-   In PowerShell, use `Copy-Item backend/.env.example backend/.env` for the same step.
+   In PowerShell, run `if (-not (Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }`. Keep your existing settings if the file is already there.
 
 3. Start PostgreSQL, apply the migrations, and start both applications:
 
@@ -54,7 +65,9 @@ Use Node.js `24.22.3` from `.node-version`, npm `11.19.1` from `package.json`, a
    npm run dev
    ```
 
-`npm run dev` builds the shared package and starts both applications. The frontend runs at `http://localhost:5173` and proxies `/api` to the backend at `http://localhost:3001`. Build the shared package with `npm run build -w shared` before starting either workspace separately with `npm run dev -w frontend` or `npm run dev -w backend`. To stop development, press `Ctrl+C` and run `docker compose down` to stop PostgreSQL.
+`npm run dev` builds the shared package and starts both applications. The frontend runs at `http://localhost:5173` and proxies `/api` to the backend at `http://localhost:3001`. Visit `/` for the landing page and `/app` for the signed-out state. The API responds at `http://localhost:3001/api/health`.
+
+Build the shared package with `npm run build -w shared` before starting either workspace separately with `npm run dev -w frontend` or `npm run dev -w backend`. To stop development, press `Ctrl+C` and run `docker compose down` to stop PostgreSQL. Stop a running backend before rebuilding Prisma Client on Windows so it releases the engine file.
 
 ## Build and checks
 
@@ -63,15 +76,16 @@ npm run build             # Builds shared, backend and frontend in order
 npm run typecheck         # Checks all three workspaces
 npm run lint              # Runs Oxlint for frontend and TypeScript checks for backend
 npm test                 # Runs the backend unit tests
+npm run test:pwa -w frontend # Checks the installation files after the frontend build
 npm run start -w backend  # Starts the compiled API
 npm run preview -w frontend
 ```
 
 ## Continuous integration
 
-GitHub Actions checks the three workspaces when a pull request is opened, reopened, or updated with new commits. It also applies the migrations to a temporary PostgreSQL 16 database and runs an API integration test. A separate job builds the backend Docker image on the runner for validation.
+GitHub Actions checks the three workspaces when a pull request is opened, reopened, or updated with new commits. It checks the PWA installation files, then runs a separate API integration check against a migrated temporary PostgreSQL 16 database. A separate job builds the backend Docker image on the runner for validation.
 
-For everyday development, use `npm run dev` and `npm test`. Test the container locally when changing the Dockerfile, dependencies, Prisma, or API startup.
+For everyday development, use `npm run dev` and `npm test`. Check the [installation and offline smoke test](frontend/README.md#install-and-test-on-a-physical-phone) when changing the PWA. Test the container locally when changing the Dockerfile, dependencies, Prisma, or API startup.
 
 ### Dependencies and generated files
 
@@ -110,22 +124,14 @@ Run these PowerShell commands from the repository root with Docker running. This
 
    Check `Invoke-RestMethod -Uri 'http://127.0.0.1:3101/api/health'` to see when the API is listening.
 
-4. Create a task and retrieve it through the API:
+4. Check the API and database separately.
 
    ```powershell
-   $id = [guid]::NewGuid().ToString()
-   $task = @{
-       id = $id
-       title = 'Docker test'
-       done = $false
-       updatedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-       deletedAt = $null
-   } | ConvertTo-Json
-   Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:3101/api/tasks' -ContentType 'application/json' -Body $task
-   Invoke-RestMethod -Uri "http://127.0.0.1:3101/api/tasks/$id"
+   Invoke-RestMethod -Uri 'http://127.0.0.1:3101/api/health'
+   docker exec olivetrack-db-test psql -U app -d olivetrack_test -c "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL;"
    ```
 
-   Both responses should show the same ID and title. This confirms that the API in the image can write to PostgreSQL and read back the stored task.
+   The API response contains `ok: true` and PostgreSQL lists the applied migrations.
 
 5. Remove the test containers and network:
 
@@ -134,20 +140,9 @@ Run these PowerShell commands from the repository root with Docker running. This
    docker network rm olivetrack-docker-test
    ```
 
-## Sample API
+## API health
 
-| Method | Route | Purpose |
-| --- | --- | --- |
-| GET | `/api/health` | Check whether the API process responds (`{"ok":true}`) |
-| GET | `/api/tasks` | List tasks |
-| POST | `/api/tasks` | Create a task |
-| GET | `/api/tasks/:id` | Retrieve a task |
-| PUT | `/api/tasks/:id` | Update a task |
-| DELETE | `/api/tasks/:id` | Mark a task as deleted |
-| POST | `/api/sync/push` | Apply queued local changes |
-| GET | `/api/sync/pull?since=` | Retrieve changes after a cursor |
-
-The API can start without PostgreSQL. In that state, `/api/health` still responds, while routes that use the database return errors.
+`GET /api/health` reports whether the API process responds. The PostgreSQL integration test verifies database connectivity separately.
 
 ## Backend environment
 

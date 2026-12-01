@@ -30,20 +30,20 @@ export default function PwaStatus() {
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className={`rounded-full px-2 py-0.5 ${online ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
+      <span role="status" className={`rounded-full px-2 py-0.5 ${online ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
         {online ? 'Online' : 'Offline'}
       </span>
       {installEvt && (
         <button
-          className="rounded bg-indigo-600 px-2 py-0.5 text-white"
+          className="min-h-11 rounded-lg bg-lime-900 px-3 text-white hover:bg-lime-800"
           onClick={() => installEvt.prompt().then(() => setInstallEvt(null))}
         >
-          Instalar app
+          Install app
         </button>
       )}
       {needRefresh && (
-        <button className="rounded bg-indigo-600 px-2 py-0.5 text-white" onClick={() => updateServiceWorker(true)}>
-          Nova versão — atualizar
+        <button className="min-h-11 rounded-lg bg-lime-900 px-3 text-white hover:bg-lime-800" onClick={() => updateServiceWorker(true)}>
+          Update app
         </button>
       )}
     </div>
