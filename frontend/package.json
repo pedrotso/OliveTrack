@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "test:pwa": "node --test test/pwa-build.test.mjs"
   },
   "dependencies": {
     "@app/shared": "0.1.0",

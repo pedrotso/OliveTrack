@@ -11,13 +11,14 @@ export default defineConfig({
       registerType: 'prompt',
       includeAssets: ['favicon.svg'],
       manifest: {
-        name: 'Tasks Offline',
-        short_name: 'Tasks',
-        description: 'Gestor de tarefas offline-first',
-        theme_color: '#4f46e5',
-        background_color: '#ffffff',
+        name: 'OliveTrack',
+        short_name: 'OliveTrack',
+        description: 'Olive harvest management',
+        theme_color: '#365314',
+        background_color: '#fafaf9',
         display: 'standalone',
         start_url: '/',
+        scope: '/',
         icons: [
           { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
@@ -25,16 +26,10 @@ export default defineConfig({
         ],
       },
       workbox: {
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
-        runtimeCaching: [
-          {
-            urlPattern: ({ url, request }) => url.pathname.startsWith('/api/') && request.method === 'GET',
-            handler: 'NetworkFirst',
-            options: { cacheName: 'api-get', networkTimeoutSeconds: 4 },
-          },
-        ],
+        navigateFallbackDenylist: [/^\/api(?:\/|$)/],
       },
       devOptions: { enabled: false },
     }),
