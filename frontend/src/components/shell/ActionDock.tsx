@@ -17,7 +17,7 @@ interface ActionDockProps {
 export default function ActionDock({ children, split = false }: ActionDockProps) {
   const placement = useDockPlacement()
   const shell = useShellControls()
-  const grid = `mx-auto grid max-w-lg gap-2 ${split ? 'grid-cols-[auto_1fr]' : 'grid-cols-1'}`
+  const grid = `mx-auto grid max-w-lg gap-2 ${split ? 'grid-cols-1 min-[220px]:grid-cols-[auto_minmax(0,1fr)]' : 'grid-cols-1'}`
 
   if (placement === 'form') {
     return (

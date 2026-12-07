@@ -12,9 +12,9 @@ interface Tab {
   /**
    * The tab is hidden only when the user has none of these (USA-01). Omitted = always shown.
    * Today:      home screen; always shown.
-   * Plan:       plans.edit, work.record (recording work starts from the plan).
+   * Plan:       always shown; consulting schedules is a default permission (Section 2.4).
    * Deliveries: deliveries.record, deliveries.correct, weighing.record, financial.view.
-   * Workers:    workers.manage, plans.edit, work.record, work.correct (all act on workers).
+   * Workers:    always shown; consulting worker profiles is a default permission (UC-07).
    * More:       properties, campaigns and the daily summary; always shown.
    * The owner holds every permission, so the owner always sees all five.
    */
@@ -23,14 +23,14 @@ interface Tab {
 
 const tabs: Tab[] = [
   { to: '/app', label: 'Today', icon: Sun, alsoActive: ['/app/work/attendance', '/app/work/actual', '/app/work/corrections'] },
-  { to: '/app/plans', label: 'Plan', icon: CalendarDays, anyOf: ['plans.edit', 'work.record'] },
+  { to: '/app/plans', label: 'Plan', icon: CalendarDays },
   {
     to: '/app/deliveries',
     label: 'Deliveries',
     icon: Truck,
     anyOf: ['deliveries.record', 'deliveries.correct', 'weighing.record', 'financial.view'],
   },
-  { to: '/app/workers', label: 'Workers', icon: Users, anyOf: ['workers.manage', 'plans.edit', 'work.record', 'work.correct'] },
+  { to: '/app/workers', label: 'Workers', icon: Users },
   { to: '/app/more', label: 'More', icon: LayoutGrid, alsoActive: ['/app/properties', '/app/campaigns', '/app/work/summary'] },
 ]
 

@@ -5,7 +5,7 @@ import SyncSummary from './SyncSummary'
 export default function AppBar() {
   return (
     <header className="border-b border-line bg-surface pt-[calc(6px+env(safe-area-inset-top))] pr-[max(12px,env(safe-area-inset-right))] pb-2.5 pl-[max(16px,env(safe-area-inset-left))]">
-      <div className="mx-auto flex max-w-lg items-center justify-between gap-2">
+      <div className="mx-auto flex max-w-lg flex-wrap items-center justify-between gap-2">
         <CampaignSwitcher />
         <SyncSummary />
       </div>
