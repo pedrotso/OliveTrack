@@ -20,12 +20,6 @@ export function useCurrentCampaign(): CurrentCampaignValue {
 
 const statusOrder: Record<CampaignStatus, number> = { in_progress: 0, planned: 1, closed: 2 }
 
-export const campaignStatusLabels: Record<CampaignStatus, string> = {
-  planned: 'Planned',
-  in_progress: 'In progress',
-  closed: 'Closed',
-}
-
 /** Visible campaigns in picking order; the most recent start first within each status. */
 export function sortCampaigns(all: Campaign[]): Campaign[] {
   return all

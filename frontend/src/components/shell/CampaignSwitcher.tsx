@@ -5,7 +5,8 @@ import { ButtonLink, IconButton } from '../ui/Button'
 import { useList } from '../../data/hooks'
 import { usePermission } from '../../data/session'
 import type { Campaign, Property } from '../../mocks/types'
-import { campaignStatusLabels, useCurrentCampaign } from './currentCampaignContext'
+import { useCurrentCampaign } from './currentCampaignContext'
+import { campaignStatusLabels } from '../ui/statusLabels'
 
 /** "North grove · In progress": covered properties, then status in words (never colour alone). */
 function campaignSummary(campaign: Campaign, properties: Property[] | undefined): string {
