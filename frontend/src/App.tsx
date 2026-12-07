@@ -5,6 +5,7 @@ import { setRepository } from './data/repository'
 import { SessionProvider } from './data/SessionProvider'
 import { createMockRepository, mockUsers, mockWorkspaces } from './mocks'
 import DevToolbar from './mocks/DevToolbar'
+import { ToastProvider } from './components/ui/Toast'
 
 const queryClient = new QueryClient()
 
@@ -16,8 +17,10 @@ if (devSession) setRepository(createMockRepository())
 export default function App() {
   const routes = (
     <BrowserRouter>
-      <AppRoutes sessionStatus={devSession ? 'authenticated' : 'signed-out'} />
-      {devSession && <DevToolbar />}
+      <ToastProvider>
+        <AppRoutes sessionStatus={devSession ? 'authenticated' : 'signed-out'} />
+        {devSession && <DevToolbar />}
+      </ToastProvider>
     </BrowserRouter>
   )
   return (

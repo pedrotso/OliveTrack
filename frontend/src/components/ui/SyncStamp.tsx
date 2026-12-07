@@ -10,9 +10,9 @@ export function SyncStamp({ state, label, className = '' }: { state: SyncState; 
   const { icon: Icon, label: defaultLabel, className: stateClass } = styles[state]
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border-2 py-0.5 pr-2.5 pl-2 text-caption font-bold ${stateClass} ${className}`}
+      className={`inline-flex max-w-full items-center gap-1.5 rounded-full border-2 py-0.5 pr-2.5 pl-2 text-caption font-bold ${stateClass} ${className}`}
     >
-      <Icon aria-hidden="true" className="size-[15px]" />
+      <Icon aria-hidden="true" className="size-[15px] shrink-0" />
       {label ?? defaultLabel}
     </span>
   )

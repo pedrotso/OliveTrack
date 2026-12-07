@@ -52,10 +52,16 @@ export function formatEur(amount: number | null | undefined): string {
   return `${numberFormat(2).format(amount)} €`
 }
 
-/** Parses user input with a decimal comma ('4 215,50') into a number; null when empty or invalid. */
+/**
+ * Parses user input into a number; null when empty or invalid. A comma is the decimal separator
+ * ('4 215,50'). Without a comma, a single dot is read as the decimal point, because some phone
+ * keypads only offer '.'; several dots are thousands separators ('1.234.567').
+ */
 export function parseDecimal(input: string): number | null {
-  const normalised = input.replace(/\s/g, '').replace(/\./g, '').replace(',', '.')
-  if (normalised === '') return null
+  const compact = input.replace(/\s/g, '')
+  if (compact === '') return null
+  const dots = (compact.match(/\./g) ?? []).length
+  const normalised = compact.includes(',') || dots > 1 ? compact.replace(/\./g, '').replace(',', '.') : compact
   const value = Number(normalised)
   return Number.isFinite(value) ? value : null
 }
