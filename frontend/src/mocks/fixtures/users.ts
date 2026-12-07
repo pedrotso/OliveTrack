@@ -48,13 +48,14 @@ export const users: User[] = [
     propertyScope: [p(1), p(2), p(3)],
   },
   {
-    // Transport: deliveries and weighing tickets/analyses, no money.
+    // Transport: deliveries, weighing tickets/analyses and the drivers' work, no money.
+    // Records work but cannot correct it.
     id: mockId('user', 4),
     workspaceId: WS_MAIN,
     name: 'Andrés Navarro Gil',
     email: 'andres.deliveries@example.test',
     role: 'manager',
-    permissions: ['deliveries.record', 'deliveries.correct', 'weighing.record'],
+    permissions: ['work.record', 'deliveries.record', 'deliveries.correct', 'weighing.record'],
     propertyScope: [p(1), p(2), p(3), p(4)],
   },
   {

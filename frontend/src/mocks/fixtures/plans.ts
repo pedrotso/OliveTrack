@@ -76,7 +76,8 @@ export function buildPlans({ meta, day }: FixtureContext): WorkPlan[] {
       ...meta(WS_MAIN, planId(4), 'local', 0, 1),
       campaignId: c1,
       date: day(1),
-      assignments: assign(range(5, 10), area(1, 3), null, null, null, null),
+      // Worker 25 was deactivated after this plan was made: the schedule must flag it.
+      assignments: assign([...range(5, 10), 25], area(1, 3), null, null, null, null),
       notes: null,
     },
     {

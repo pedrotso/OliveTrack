@@ -25,11 +25,13 @@ export function buildCampaigns({ meta, day }: FixtureContext): Campaign[] {
     },
     {
       ...meta(WS_MAIN, campaignId(2), 'sending', -5, 2),
+      // Started before Loma y Almendros, so the shell opens on the main campaign by default
+      // (the in-progress campaign with the latest start), where today's plan and work are.
       name: '2026/27 Haza del Molino',
       status: 'in_progress',
-      plannedStart: day(-7),
+      plannedStart: day(-30),
       plannedEnd: day(25),
-      actualStart: day(-5),
+      actualStart: day(-28),
       actualEnd: null,
       coverage: [{ propertyId: propertyId(3), parcelIds: null }],
       archived: false,

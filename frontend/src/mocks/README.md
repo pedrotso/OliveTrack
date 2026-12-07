@@ -12,7 +12,7 @@ links stay stable across reloads and resets. Unknown values are `null`, never `0
 
 | File | Covers |
 |---|---|
-| `fixtures/users.ts` | 2 workspaces. 5 users in *Olivar del Norte* (owner first; managers: view only, field work, deliveries + weighing, financial), then the owner of *Finca Las Encinas*. |
+| `fixtures/users.ts` | 2 workspaces. 5 users in *Olivar del Norte* (owner first; managers: view only, field work, deliveries + weighing + recording work without correcting it, financial), then the owner of *Finca Las Encinas*. |
 | `fixtures/properties.ts` | 5 properties (one archived without parcels, one with unknown area) and 10 parcels on 4 properties (Picual, Hojiblanca, Arbequina, Cornicabra; one archived, one with unknown area and variety). |
 | `fixtures/campaigns.ts` | 5 campaigns: 2 planned, 2 in progress, 1 closed; coverage by whole property and by parcels. Campaign 1 is the main one. |
 | `fixtures/workers.ts` | 25 workers: 2 inactive, 3 drivers, machinery operators, 1 created offline, all document types, one without document. |
