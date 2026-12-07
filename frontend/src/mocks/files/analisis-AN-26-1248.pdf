@@ -1,0 +1,79 @@
+%PDF-1.4
+%âãÏÓ
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1849 >>
+stream
+0.86 g BT /F2 40 Tf 0.8192 0.5736 -0.5736 0.8192 80 220 Tm (DATOS FICTICIOS / SYNTHETIC DATA) Tj ET
+0.15 g 0 812 595 30 re f
+1 g BT /F2 11 Tf 36 822 Td (DATOS FICTICIOS / SYNTHETIC DATA) Tj ET
+0 g BT /F2 13 Tf 36 772 Td (LABORATORIO AGROANALITICO SIERRA SUR \(FICTICIO\)) Tj ET
+0 g BT /F1 9 Tf 36 756 Td (Muestras para COOPERATIVA OLIVARERA SAN ISIDRO \(FICTICIA\)) Tj ET
+0 G 1 w 36 744 m 559 744 l S
+0 g BT /F2 18 Tf 36 712 Td (BOLETÍN DE ANÁLISIS DE ACEITUNA) Tj ET
+0 g BT /F2 10 Tf 36 672 Td (Nº boletín) Tj ET
+0 g BT /F3 11 Tf 200 672 Td (AN-26-1248) Tj ET
+0 g BT /F2 10 Tf 36 652 Td (Fecha de análisis) Tj ET
+0 g BT /F3 11 Tf 200 652 Td (06/12/2026) Tj ET
+0 g BT /F2 10 Tf 36 632 Td (Ticket de pesada) Tj ET
+0 g BT /F3 11 Tf 200 632 Td (TP-26-000455) Tj ET
+0 g BT /F2 10 Tf 36 612 Td (Variedad) Tj ET
+0 g BT /F3 11 Tf 200 612 Td (Picual) Tj ET
+0 g BT /F2 10 Tf 36 592 Td (Método) Tj ET
+0 g BT /F3 11 Tf 200 592 Td (RMN \(resonancia magnética nuclear\)) Tj ET
+0.9 g 36 552 523 22 re f
+0 g BT /F2 10 Tf 44 558 Td (PARÁMETRO) Tj ET
+0 g BT /F2 10 Tf 380 558 Td (RESULTADO) Tj ET
+0 g BT /F1 11 Tf 44 530 Td (Humedad \(%\)) Tj ET
+0 g BT /F3 12 Tf 380 530 Td (50,10) Tj ET
+0 G 0.3 w 36 522 m 559 522 l S
+0 g BT /F1 11 Tf 44 504 Td (Rendimiento graso sobre materia húmeda \(%\)) Tj ET
+0 g BT /F3 12 Tf 380 504 Td (19,80) Tj ET
+0 G 0.3 w 36 496 m 559 496 l S
+0 g BT /F1 11 Tf 44 478 Td (Rendimiento graso sobre materia seca \(%\)) Tj ET
+0 g BT /F3 12 Tf 380 478 Td (39,68) Tj ET
+0 G 0.3 w 36 470 m 559 470 l S
+0 g BT /F1 11 Tf 44 452 Td (Acidez estimada \(º\)) Tj ET
+0 g BT /F3 12 Tf 380 452 Td (0,3) Tj ET
+0 G 0.3 w 36 444 m 559 444 l S
+0.3 g BT /F1 9 Tf 36 406 Td (Resultados referidos únicamente a la muestra analizada.) Tj ET
+0.15 g 0 0 595 40 re f
+1 g BT /F2 10 Tf 36 15 Td (DATOS FICTICIOS / SYNTHETIC DATA — documento de prueba sin validez) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+8 0 obj
+<< /Title (Boletín de análisis AN-26-1248 \(ficticio\)) /Subject (DATOS FICTICIOS / SYNTHETIC DATA) /Producer (OliveTrack gen-mock-evidence) >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000267 00000 n 
+0000002168 00000 n 
+0000002265 00000 n 
+0000002367 00000 n 
+0000002462 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R /Info 8 0 R >>
+startxref
+2621
+%%EOF
