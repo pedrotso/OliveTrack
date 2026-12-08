@@ -13,12 +13,13 @@ import { TimeInput } from '../../../components/ui/TimeInput'
 import { useToast } from '../../../components/ui/toastContext'
 import { useSaveRecord } from '../../../data/hooks'
 import { usePermission, useSession } from '../../../data/session'
+import { businessToday, zonedParts } from '../../../lib/format'
 import { newId } from '../../../lib/ids'
 import type { Campaign, Delivery, EvidenceFile, WeighingTicket } from '../../../mocks/types'
 import { DeliveryGate } from '../components/DeliveryGate'
 import { EvidenceField } from '../components/EvidenceField'
 import { FieldsetTitle, FormBlocked, FormFooter } from '../components/FormStates'
-import { durationMismatch, elapsedSeconds, localDate, localTime, paths, toInstant } from '../lib/deliveryData'
+import { durationMismatch, elapsedSeconds, paths, toInstant } from '../lib/deliveryData'
 import type { DeliveryData } from '../lib/useDeliveryData'
 import { useSaveEvidence } from '../lib/useSaveEvidence'
 
@@ -42,14 +43,20 @@ function TicketForm({ delivery, data, campaign, ticket }: { delivery: Delivery; 
   const { showToast } = useToast()
   const readOnly = !canWeigh
 
+  const timeZone = workspace.timezone
+  const clockOf = (instant: string) => {
+    const { time, seconds } = zonedParts(instant, timeZone)
+    return `${time}:${seconds}`
+  }
+
   const [reference, setReference] = useState(ticket?.reference ?? '')
   const [cooperative, setCooperative] = useState(ticket?.cooperative ?? delivery.destination)
-  const [ticketDate, setTicketDate] = useState(ticket ? (ticket.ticketDate ?? '') : localDate(delivery.arrivedAt))
+  const [ticketDate, setTicketDate] = useState(ticket ? (ticket.ticketDate ?? '') : delivery.arrivedAt ? zonedParts(delivery.arrivedAt, timeZone).date : businessToday(timeZone))
   const [assignedKg, setAssignedKg] = useState(ticket?.assignedKg ?? null)
   const [totalKg, setTotalKg] = useState(ticket?.totalKg ?? null)
   const [sharecrop, setSharecrop] = useState(ticket?.sharecropPct ?? null)
-  const [start, setStart] = useState(ticket?.processingStart ? localTime(ticket.processingStart, true) : '')
-  const [end, setEnd] = useState(ticket?.processingEnd ? localTime(ticket.processingEnd, true) : '')
+  const [start, setStart] = useState(ticket?.processingStart ? clockOf(ticket.processingStart) : '')
+  const [end, setEnd] = useState(ticket?.processingEnd ? clockOf(ticket.processingEnd) : '')
   const [duration, setDuration] = useState(ticket?.printedDurationSec ?? null)
   const [penalty, setPenalty] = useState<Penalty>(ticket?.penaltyIncluded == null ? 'unknown' : ticket.penaltyIncluded ? 'yes' : 'no')
   const [adjustments, setAdjustments] = useState(ticket?.adjustments ?? '')
@@ -61,9 +68,9 @@ function TicketForm({ delivery, data, campaign, ticket }: { delivery: Delivery; 
   const isNew = (id: string) => !data.files.has(id)
 
   // Processing times are wall-clock times on the ticket date (or the arrival date while it is unknown).
-  const processingDate = ticketDate || localDate(delivery.arrivedAt ?? delivery.departedAt)
-  const processingStart = toInstant(processingDate, start)
-  const processingEnd = toInstant(processingDate, end)
+  const processingDate = ticketDate || zonedParts(delivery.arrivedAt ?? delivery.departedAt, timeZone).date
+  const processingStart = toInstant(processingDate, start, timeZone)
+  const processingEnd = toInstant(processingDate, end, timeZone)
   const elapsed = elapsedSeconds(processingStart, processingEnd)
   const mismatch = durationMismatch({ processingStart, processingEnd, printedDurationSec: duration })
 

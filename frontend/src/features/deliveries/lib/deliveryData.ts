@@ -1,4 +1,5 @@
 // Pure helpers for the delivery screens (UC-15 to UC-18). No React here.
+import { instantAt } from '../../../lib/format'
 import type {
   Campaign,
   CollectionOrigin,
@@ -12,26 +13,10 @@ import type {
   WorkArea,
 } from '../../../mocks/types'
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** Device-local business date 'YYYY-MM-DD' of an instant (or of now). */
-export function localDate(iso?: string | null): string {
-  const d = iso ? new Date(iso) : new Date()
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-/** Device-local 'HH:MM' (or 'HH:MM:SS' with seconds) of an instant (or of now). */
-export function localTime(iso?: string | null, seconds = false): string {
-  const d = iso ? new Date(iso) : new Date()
-  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`
-  return seconds ? `${hm}:${pad(d.getSeconds())}` : hm
-}
-
-/** Local date and wall-clock time → ISO instant; null when either is missing. */
-export function toInstant(date: string, time: string): string | null {
-  if (!date || !time) return null
-  const value = new Date(`${date}T${time.length === 5 ? `${time}:00` : time}`)
-  return Number.isNaN(value.getTime()) ? null : value.toISOString()
+/** Workspace date and wall-clock time → ISO instant; null when either is missing or invalid. */
+export function toInstant(date: string, time: string, timeZone: string): string | null {
+  if (Number.isNaN(Date.parse(`${date}T${time}`))) return null
+  return instantAt(date, time, timeZone)
 }
 
 export const originLabels: Record<CollectionOrigin, string> = {

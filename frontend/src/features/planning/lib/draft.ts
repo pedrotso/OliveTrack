@@ -85,10 +85,10 @@ export function assignmentsFromDraft(draft: Draft): PlanAssignment[] {
 }
 
 /** Actual work of a past day as planning proposals (A6). Attendance and confirmation are not copied. */
-export function assignmentsFromWork(periods: WorkPeriod[]): PlanAssignment[] {
+export function assignmentsFromWork(periods: WorkPeriod[], timeZone: string): PlanAssignment[] {
   return periods.map((p) => {
-    const start = formatTime(p.start)
-    const end = p.end ? formatTime(p.end) : null
+    const start = formatTime(p.start, timeZone)
+    const end = p.end ? formatTime(p.end, timeZone) : null
     const breakMinutes = p.breaks.reduce((sum, b) => sum + Math.round((Date.parse(b.end) - Date.parse(b.start)) / 60000), 0)
     return { workerId: p.workerId, area: p.area, task: p.task, start, end, breakMinutes: p.breaks.length ? breakMinutes : null }
   })

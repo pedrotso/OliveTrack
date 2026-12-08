@@ -12,32 +12,33 @@ import { TimeInput } from '../../../components/ui/TimeInput'
 import { useToast } from '../../../components/ui/toastContext'
 import { useSaveRecord } from '../../../data/hooks'
 import { usePermission, useSession } from '../../../data/session'
-import { formatDateTime, formatTime } from '../../../lib/format'
+import { businessToday, formatDateTime, formatTime, zonedParts } from '../../../lib/format'
 import type { Delivery } from '../../../mocks/types'
 import { FormBlocked, FormLoadError, FormLoading } from '../components/FormStates'
-import { localDate, localTime, paths, toInstant } from '../lib/deliveryData'
+import { paths, toInstant } from '../lib/deliveryData'
 import { useDeliveryData, type DeliveryData } from '../lib/useDeliveryData'
 
 const TITLE = 'Confirm arrival'
 
 function ArrivalForm({ delivery, data }: { delivery: Delivery; data: DeliveryData }) {
   const navigate = useNavigate()
-  const { online } = useSession()
+  const { online, workspace } = useSession()
   const save = useSaveRecord('deliveries')
   const { showToast } = useToast()
-  const [date, setDate] = useState(localDate())
-  const [time, setTime] = useState(localTime())
+  const today = businessToday(workspace.timezone)
+  const [date, setDate] = useState(today)
+  const [time, setTime] = useState(() => zonedParts(new Date().toISOString(), workspace.timezone).time)
   const [error, setError] = useState<string | null>(null)
   const closeTo = paths.detail(delivery.id)
   const driver = data.workers.get(delivery.driverWorkerId)?.fullName ?? 'Unknown driver'
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const arrivedAt = toInstant(date, time)
+    const arrivedAt = toInstant(date, time, workspace.timezone)
     let problem: string | null = null
     if (!arrivedAt) problem = 'Enter the arrival date and time.'
-    else if (arrivedAt < delivery.departedAt) problem = `Arrival must be after departure (${formatTime(delivery.departedAt)}).`
-    else if (new Date(arrivedAt).getTime() > Date.now() + 60_000) problem = 'Arrival can’t be later than now.'
+    else if (Date.parse(arrivedAt) < Date.parse(delivery.departedAt)) problem = `Arrival must be after departure (${formatTime(delivery.departedAt, workspace.timezone)}).`
+    else if (Date.parse(arrivedAt) > Date.now() + 60_000) problem = 'Arrival can’t be later than now.'
     setError(problem)
     if (problem || !arrivedAt) return
     save.mutate(
@@ -74,7 +75,7 @@ function ArrivalForm({ delivery, data }: { delivery: Delivery; data: DeliveryDat
     >
       <KeyValueList
         items={[
-          { label: 'Departure', value: formatDateTime(delivery.departedAt) },
+          { label: 'Departure', value: formatDateTime(delivery.departedAt, workspace.timezone) },
           { label: 'Driver', value: driver },
           { label: 'Vehicle', value: delivery.vehicle },
           { label: 'Destination', value: delivery.destination },
@@ -87,7 +88,7 @@ function ArrivalForm({ delivery, data }: { delivery: Delivery; data: DeliveryDat
       )}
       <div className="grid grid-cols-1 gap-3 min-[340px]:grid-cols-2">
         <Field label="Arrival date" required>
-          <DateInput value={date} onChange={setDate} max={localDate()} aria-invalid={error ? true : undefined} />
+          <DateInput value={date} onChange={setDate} max={today} aria-invalid={error ? true : undefined} />
         </Field>
         <Field label="Arrival time" required error={error}>
           <TimeInput value={time} onChange={setTime} />
@@ -105,6 +106,7 @@ export default function DeliveryArrivalPage() {
   const { deliveryId = '' } = useParams()
   const { data, isLoading, isError, refetch } = useDeliveryData()
   const canRecord = usePermission('deliveries.record')
+  const { workspace } = useSession()
   const closeTo = paths.detail(deliveryId)
 
   if (isLoading) return <FormLoading title={TITLE} closeTo={closeTo} />
@@ -131,7 +133,7 @@ export default function DeliveryArrivalPage() {
       <FormBlocked title={TITLE} closeTo={closeTo}>
         <InlineAlert tone="info" title={delivery.status === 'delivered' ? 'Already delivered' : 'This trip was cancelled'}>
           {delivery.status === 'delivered'
-            ? `Trip ${delivery.tripNumber} arrived at ${formatDateTime(delivery.arrivedAt)}. To change the time, edit the trip.`
+            ? `Trip ${delivery.tripNumber} arrived at ${formatDateTime(delivery.arrivedAt, workspace.timezone)}. To change the time, edit the trip.`
             : 'A cancelled trip can’t be confirmed. If the olives went again, register a new trip.'}
         </InlineAlert>
       </FormBlocked>

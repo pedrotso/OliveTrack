@@ -16,7 +16,7 @@ import { useToast } from '../../../components/ui/toastContext'
 import { useList, useRecord, useRemoveRecord, useSaveRecord } from '../../../data/hooks'
 import { queryKeys } from '../../../data/queryKeys'
 import { usePermission, useSession } from '../../../data/session'
-import { formatDateTime } from '../../../lib/format'
+import { businessToday, formatDateTime } from '../../../lib/format'
 import type { Worker } from '../../../mocks/types'
 import { WorkerActivity } from '../components/WorkerActivity'
 import { findPossibleDuplicates, duplicateReasonLabels } from '../lib/duplicates'
@@ -66,6 +66,7 @@ export default function WorkerDetailPage() {
 function WorkerProfile({ worker }: { worker: Worker }) {
   const canManage = usePermission('workers.manage')
   const workers = useList('workers')
+  const { workspace } = useSession()
   const reviewMatches = worker.sync === 'review' ? findPossibleDuplicates(worker, workers.data ?? [], worker.id) : []
 
   return (
@@ -157,7 +158,7 @@ function WorkerProfile({ worker }: { worker: Worker }) {
             { label: 'Document type', value: worker.idDocumentType ? documentTypeLabels[worker.idDocumentType] : 'No document recorded' },
             { label: 'Document number', value: worker.idNumber ? <span className="break-all">{worker.idNumber}</span> : 'Not recorded' },
             { label: 'Issuing country', value: countryName(worker.country) ?? 'Not recorded' },
-            { label: 'Last changed', value: formatDateTime(worker.updatedAt) },
+            { label: 'Last changed', value: formatDateTime(worker.updatedAt, workspace.timezone) },
           ]}
         />
         <p className="text-small text-muted">Recorded as given. The app doesn't verify documents.</p>
@@ -191,11 +192,6 @@ function EditLink({ worker }: { worker: Worker }) {
   return <IconButton icon={Pencil} label={`Edit ${worker.fullName}`} onClick={() => navigate(`/app/workers/${worker.id}/edit`)} />
 }
 
-const today = () => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** Inactivate / reactivate (A5) and delete (A6). All need a connection (BR-013). */
@@ -215,7 +211,8 @@ function ManageWorker({ worker }: { worker: Worker }) {
 
   const name = firstName(worker.fullName)
   const planDates = (plans.data ?? []).filter((p) => p.assignments.some((a) => a.workerId === worker.id)).map((p) => p.date)
-  const futurePlans = planDates.filter((d) => d >= today()).length
+  const today = businessToday(workspace.timezone)
+  const futurePlans = planDates.filter((d) => d >= today).length
   const counts = {
     plans: planDates.length,
     attendance: (attendance.data ?? []).filter((a) => a.workerId === worker.id).length,

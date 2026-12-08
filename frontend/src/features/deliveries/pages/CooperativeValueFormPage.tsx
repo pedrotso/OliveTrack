@@ -14,13 +14,13 @@ import { TextInput } from '../../../components/ui/TextInput'
 import { useToast } from '../../../components/ui/toastContext'
 import { useSaveRecord } from '../../../data/hooks'
 import { usePermission, useSession } from '../../../data/session'
-import { formatKg } from '../../../lib/format'
+import { businessToday, formatKg } from '../../../lib/format'
 import { newId } from '../../../lib/ids'
 import type { Campaign, CooperativeValue, Delivery, EvidenceFile, ValueClassification, WeighingTicket } from '../../../mocks/types'
 import { DeliveryGate } from '../components/DeliveryGate'
 import { EvidenceField } from '../components/EvidenceField'
 import { FormBlocked, FormFooter } from '../components/FormStates'
-import { localDate, paths } from '../lib/deliveryData'
+import { paths } from '../lib/deliveryData'
 import type { DeliveryData } from '../lib/useDeliveryData'
 import { useSaveEvidence } from '../lib/useSaveEvidence'
 
@@ -48,7 +48,7 @@ function ValueForm({ delivery, data, campaign, ticket, value }: ValueFormProps) 
   const { showToast } = useToast()
 
   const [amount, setAmount] = useState(value?.amountEur ?? null)
-  const [reportedDate, setReportedDate] = useState(value ? (value.reportedDate ?? '') : localDate())
+  const [reportedDate, setReportedDate] = useState(value ? (value.reportedDate ?? '') : businessToday(workspace.timezone))
   const [classification, setClassification] = useState<ValueClassification>(value?.classification ?? 'provisional')
   const [sourceRef, setSourceRef] = useState(value?.sourceRef ?? '')
   const [notes, setNotes] = useState(value?.notes ?? '')

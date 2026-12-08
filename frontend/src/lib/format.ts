@@ -10,18 +10,65 @@ export function formatDate(isoDate: string | null | undefined): string {
   return `${d}/${m}/${y}`
 }
 
-/** Instant → 'HH:MM' in the device's time zone. */
-export function formatTime(isoDateTime: string | null | undefined): string {
-  if (!isoDateTime) return ''
-  const date = new Date(isoDateTime)
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+// Instants are shown and entered in the workspace time zone (workspace.timezone), never the device's.
+
+/** Today's business date in the time zone, 'YYYY-MM-DD'. */
+export function businessToday(timeZone: string, now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+
+/** Business date and wall-clock time of an instant in the time zone. */
+export function zonedParts(instant: string, timeZone: string): { date: string; time: string; seconds: string } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(instant))
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00'
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${get('hour')}:${get('minute')}`, seconds: get('second') }
+}
+
+/** UTC offset of the time zone at an instant, in minutes (e.g. 60 in Madrid in winter). */
+function offsetMinutesAt(epochMs: number, timeZone: string): number {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
+    .formatToParts(new Date(epochMs))
+    .find((p) => p.type === 'timeZoneName')?.value
+  const match = name?.match(/GMT([+-])(\d{2}):(\d{2})/)
+  if (!match) return 0
+  const minutes = Number(match[2]) * 60 + Number(match[3])
+  return match[1] === '-' ? -minutes : minutes
+}
+
+/**
+ * Instant at wall-clock `time` ('HH:MM' or 'HH:MM:SS') on `date` in the time zone,
+ * e.g. '2026-12-14T08:00:00+01:00'. Compare instants with Date.parse, not as strings.
+ */
+export function instantAt(date: string, time: string, timeZone: string): string {
+  const clock = time.length === 5 ? `${time}:00` : time
+  const wallAsUtc = Date.parse(`${date}T${clock}Z`)
+  // Two passes find the right offset also on the days the clocks change.
+  let offset = offsetMinutesAt(wallAsUtc, timeZone)
+  offset = offsetMinutesAt(wallAsUtc - offset * 60_000, timeZone)
+  const sign = offset < 0 ? '-' : '+'
+  const abs = Math.abs(offset)
+  return `${date}T${clock}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+}
+
+/** Instant → 'HH:MM'. */
+export function formatTime(isoDateTime: string | null | undefined, timeZone: string): string {
+  return isoDateTime ? zonedParts(isoDateTime, timeZone).time : ''
 }
 
 /** Instant → 'DD/MM/YYYY HH:MM'. */
-export function formatDateTime(isoDateTime: string | null | undefined): string {
+export function formatDateTime(isoDateTime: string | null | undefined, timeZone: string): string {
   if (!isoDateTime) return ''
-  const date = new Date(isoDateTime)
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const { date, time } = zonedParts(isoDateTime, timeZone)
+  return `${formatDate(date)} ${time}`
 }
 
 const numberFormat = (fractionDigits?: number) =>

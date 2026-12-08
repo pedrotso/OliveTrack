@@ -587,7 +587,7 @@ export function PlanForm({ title, campaign, editing, initialDraft, initialSource
         today={today}
         periods={periods}
         onClose={() => setSheet(null)}
-        onPick={(date, ofDay) => applySource(assignmentsFromWork(ofDay), `Based on actual work of ${formatDate(date)}`)}
+        onPick={(date, ofDay) => applySource(assignmentsFromWork(ofDay, workspace.timezone), `Based on actual work of ${formatDate(date)}`)}
       />
       <BottomSheet
         open={sheet === 'existing'}

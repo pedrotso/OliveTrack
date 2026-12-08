@@ -15,7 +15,7 @@ import { TimeInput } from '../../../components/ui/TimeInput'
 import { useToast } from '../../../components/ui/toastContext'
 import { useSaveRecord } from '../../../data/hooks'
 import { usePermission, useSession } from '../../../data/session'
-import { formatKg, formatTime } from '../../../lib/format'
+import { businessToday, formatKg, formatTime, zonedParts } from '../../../lib/format'
 import { newId } from '../../../lib/ids'
 import type { Campaign, Delivery, DeliverySource, Parcel } from '../../../mocks/types'
 import { FieldsetTitle, FormBlocked, FormLoadError, FormLoading } from '../components/FormStates'
@@ -24,8 +24,6 @@ import {
   areaKey,
   areaLabel,
   coverageOptions,
-  localDate,
-  localTime,
   nextTripNumber,
   originLabels,
   paths,
@@ -50,17 +48,20 @@ function TripForm({ delivery, campaign, data, parcelList }: TripFormProps) {
   const { showToast } = useToast()
   const listIds = { vehicles: useId(), destinations: useId() }
 
-  const recent = [...data.deliveries].sort((a, b) => b.departedAt.localeCompare(a.departedAt))
+  const recent = [...data.deliveries].sort((a, b) => Date.parse(b.departedAt) - Date.parse(a.departedAt))
   const [sources, setSources] = useState<DeliverySource[]>(delivery?.sources ?? [])
   const [driverId, setDriverId] = useState(delivery?.driverWorkerId ?? '')
   const [vehicle, setVehicle] = useState(delivery?.vehicle ?? '')
   const [destination, setDestination] = useState(delivery?.destination ?? recent[0]?.destination ?? '')
   const [documentRef, setDocumentRef] = useState(delivery?.transportDocumentRef ?? '')
-  const [departureDate, setDepartureDate] = useState(localDate(delivery?.departedAt))
-  const [departureTime, setDepartureTime] = useState(localTime(delivery?.departedAt))
+  const today = businessToday(workspace.timezone)
+  const [departed] = useState(() => zonedParts(delivery?.departedAt ?? new Date().toISOString(), workspace.timezone))
+  const arrived = delivery?.arrivedAt ? zonedParts(delivery.arrivedAt, workspace.timezone) : null
+  const [departureDate, setDepartureDate] = useState(departed.date)
+  const [departureTime, setDepartureTime] = useState(departed.time)
   const [past, setPast] = useState(delivery?.status === 'delivered')
-  const [arrivalDate, setArrivalDate] = useState(localDate(delivery?.arrivedAt))
-  const [arrivalTime, setArrivalTime] = useState(delivery?.arrivedAt ? localTime(delivery.arrivedAt) : '')
+  const [arrivalDate, setArrivalDate] = useState(arrived?.date ?? today)
+  const [arrivalTime, setArrivalTime] = useState(arrived?.time ?? '')
   const [errors, setErrors] = useState<Errors>({})
   const [sheet, setSheet] = useState<{ index: number | null } | null>(null)
 
@@ -88,18 +89,18 @@ function TripForm({ delivery, campaign, data, parcelList }: TripFormProps) {
   function validate(): { errors: Errors; departedAt: string | null; arrivedAt: string | null } {
     const next: Errors = {}
     const now = Date.now()
-    const departedAt = toInstant(departureDate, departureTime)
-    const arrivedAt = past ? toInstant(arrivalDate, arrivalTime) : null
+    const departedAt = toInstant(departureDate, departureTime, workspace.timezone)
+    const arrivedAt = past ? toInstant(arrivalDate, arrivalTime, workspace.timezone) : null
     if (sources.length === 0) next.sources = 'Add at least one place the olives came from.'
     if (!driverId) next.driver = 'Choose the driver.'
     if (!vehicle.trim()) next.vehicle = 'Enter the vehicle, e.g. its plate.'
     if (!destination.trim()) next.destination = 'Enter where the olives are going.'
     if (!departedAt) next.departure = 'Enter the departure date and time.'
-    else if (new Date(departedAt).getTime() > now + 60_000) next.departure = 'Departure can’t be later than now.'
+    else if (Date.parse(departedAt) > now + 60_000) next.departure = 'Departure can’t be later than now.'
     if (past) {
       if (!arrivedAt) next.arrival = 'Enter the arrival date and time.'
-      else if (departedAt && arrivedAt < departedAt) next.arrival = `Arrival must be after departure (${formatTime(departedAt)}).`
-      else if (new Date(arrivedAt).getTime() > now + 60_000) next.arrival = 'Arrival can’t be later than now.'
+      else if (departedAt && Date.parse(arrivedAt) < Date.parse(departedAt)) next.arrival = `Arrival must be after departure (${formatTime(departedAt, workspace.timezone)}).`
+      else if (Date.parse(arrivedAt) > now + 60_000) next.arrival = 'Arrival can’t be later than now.'
     }
     return { errors: next, departedAt, arrivedAt }
   }
@@ -242,7 +243,7 @@ function TripForm({ delivery, campaign, data, parcelList }: TripFormProps) {
         </datalist>
         <div className="grid grid-cols-1 gap-3 min-[340px]:grid-cols-2">
           <Field label="Departure date" required>
-            <DateInput value={departureDate} onChange={setDepartureDate} max={localDate()} aria-invalid={errors.departure ? true : undefined} />
+            <DateInput value={departureDate} onChange={setDepartureDate} max={today} aria-invalid={errors.departure ? true : undefined} />
           </Field>
           <Field label="Departure time" required error={errors.departure}>
             <TimeInput value={departureTime} onChange={setDepartureTime} />
@@ -259,7 +260,7 @@ function TripForm({ delivery, campaign, data, parcelList }: TripFormProps) {
           <>
             <div className="grid grid-cols-1 gap-3 min-[340px]:grid-cols-2">
               <Field label="Arrival date" required>
-                <DateInput value={arrivalDate} onChange={setArrivalDate} max={localDate()} aria-invalid={errors.arrival ? true : undefined} />
+                <DateInput value={arrivalDate} onChange={setArrivalDate} max={today} aria-invalid={errors.arrival ? true : undefined} />
               </Field>
               <Field label="Arrival time" required error={errors.arrival}>
                 <TimeInput value={arrivalTime} onChange={setArrivalTime} />

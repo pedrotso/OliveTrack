@@ -8,10 +8,7 @@ export function isIsoDate(value: string | null | undefined): value is ISODate {
   return Boolean(value && ISO_DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)))
 }
 
-/** Today's business date in the workspace time zone. */
-export function businessToday(timeZone: string, now = new Date()): ISODate {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
-}
+export { businessToday } from '../../../lib/format'
 
 const utc = (date: ISODate) => new Date(`${date}T00:00:00Z`)
 

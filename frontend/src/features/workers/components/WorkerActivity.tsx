@@ -13,7 +13,7 @@ import { Stat } from '../../../components/ui/Stat'
 import { SyncStamp } from '../../../components/ui/SyncStamp'
 import { useList } from '../../../data/hooks'
 import { useSession } from '../../../data/session'
-import { formatDate, formatTime } from '../../../lib/format'
+import { formatDate, formatTime, zonedParts } from '../../../lib/format'
 import type { ID, WorkArea, WorkPeriod, Worker } from '../../../mocks/types'
 import { breakMinutes, computeActivity, countedMinutes, inScope, type IncompleteEntry } from '../lib/activity'
 import { formatMinutes, taskLabels } from '../lib/workerText'
@@ -28,7 +28,7 @@ const incompleteText: Record<IncompleteEntry['reason'], string> = {
 
 /** Activity in the profile (UC-07 A9, FR-023(c–e)): actual days and hours only; plans never count. */
 export function WorkerActivity({ worker }: { worker: Worker }) {
-  const { user, online } = useSession()
+  const { user, online, workspace } = useSession()
   const periods = useList('workPeriods')
   const attendance = useList('attendance')
   const campaigns = useList('campaigns')
@@ -207,7 +207,7 @@ export function WorkerActivity({ worker }: { worker: Worker }) {
                           {entry.period && (
                             <>
                               <span className="text-small text-muted">
-                                {formatTime(entry.period.start)}–{entry.period.end ? formatTime(entry.period.end) : 'not ended'} ·{' '}
+                                {formatTime(entry.period.start, workspace.timezone)}–{entry.period.end ? formatTime(entry.period.end, workspace.timezone) : 'not ended'} ·{' '}
                                 {entry.period.task ? taskLabels[entry.period.task] : 'No task'} · {areaName(entry.period.area)}
                               </span>
                               {entry.period.sync !== 'accepted' && <SyncStamp state={entry.period.sync} className="self-start" />}
@@ -228,14 +228,15 @@ export function WorkerActivity({ worker }: { worker: Worker }) {
 }
 
 function PeriodLine({ period, areaName, campaign }: { period: WorkPeriod; areaName: string; campaign: string | null }) {
+  const { timezone } = useSession().workspace
   const breaks = breakMinutes(period)
-  const nextDay = period.end && period.end.slice(0, 10) !== period.start.slice(0, 10)
+  const nextDay = period.end && zonedParts(period.end, timezone).date !== zonedParts(period.start, timezone).date
   return (
     <li className="flex flex-col gap-1 px-3 py-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <span className="font-bold">
           <span className="font-display tabular">
-            {formatTime(period.start)}–{formatTime(period.end)}
+            {formatTime(period.start, timezone)}–{formatTime(period.end, timezone)}
           </span>
           {nextDay && <span className="text-small font-normal text-muted"> (next day)</span>} · {period.task && taskLabels[period.task]}
         </span>

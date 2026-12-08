@@ -19,7 +19,7 @@ import { SyncStamp } from '../../../components/ui/SyncStamp'
 import { TextArea } from '../../../components/ui/TextArea'
 import { useToast } from '../../../components/ui/toastContext'
 import { useRemoveRecord, useSaveRecord } from '../../../data/hooks'
-import { usePermission } from '../../../data/session'
+import { usePermission, useSession } from '../../../data/session'
 import { formatDate, formatDateTime, formatEur, formatKg, formatPercent } from '../../../lib/format'
 import type { Delivery, EvidenceFile } from '../../../mocks/types'
 import { DetailSection, Missing } from '../components/DetailSection'
@@ -90,6 +90,7 @@ function CancelSheet({ delivery, open, onClose }: { delivery: Delivery; open: bo
 function DeliveryDetail({ delivery, data }: { delivery: Delivery; data: DeliveryData }) {
   const navigate = useNavigate()
   const { showToast } = useToast()
+  const { workspace } = useSession()
   const { campaigns } = useCurrentCampaign()
   const remove = useRemoveRecord('deliveries')
   const canRecord = usePermission('deliveries.record')
@@ -193,13 +194,13 @@ function DeliveryDetail({ delivery, data }: { delivery: Delivery; data: Delivery
         </h2>
         <KeyValueList
           items={[
-            { label: 'Departure', value: formatDateTime(delivery.departedAt) },
-            { label: 'Arrival', value: delivery.arrivedAt ? formatDateTime(delivery.arrivedAt) : cancelled ? 'Did not arrive' : 'Not yet arrived' },
+            { label: 'Departure', value: formatDateTime(delivery.departedAt, workspace.timezone) },
+            { label: 'Arrival', value: delivery.arrivedAt ? formatDateTime(delivery.arrivedAt, workspace.timezone) : cancelled ? 'Did not arrive' : 'Not yet arrived' },
             { label: 'Driver', value: driver ? `${driver.fullName}${driver.active ? '' : ' (inactive)'}` : 'Unknown driver' },
             { label: 'Vehicle', value: delivery.vehicle },
             { label: 'Destination', value: delivery.destination },
             { label: 'Transport document', value: delivery.transportDocumentRef ?? 'None' },
-            { label: 'Last saved', value: formatDateTime(delivery.updatedAt) },
+            { label: 'Last saved', value: formatDateTime(delivery.updatedAt, workspace.timezone) },
           ]}
         />
         <p className="text-caption text-muted">Departure and arrival are the times of the trip; “last saved” is when it was entered or changed.</p>

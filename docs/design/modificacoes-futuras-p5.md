@@ -50,7 +50,7 @@ Precisam de decisão da equipa, porque mexem no contrato que o P2.3 (`@app/share
 
 | Prio. | Proposta |
 |---|---|
-| A | Passar para `lib/format.ts` os auxiliares de `features/work/lib/time.ts` (`instantAt`, `zonedParts`, `businessToday`, `formatMinutes`) e usar o `workspace.timezone` em todo o lado. Hoje o `formatTime` usa o fuso do telemóvel e o planeamento tem o seu próprio `lib/dates.ts`. |
+| Feito | As horas passam a ser mostradas e introduzidas no fuso do `workspace.timezone` (funções em `lib/format.ts`), também nas entregas, trabalhadores e planeamento. Chegadas e partidas são comparadas como instantes, não como texto. |
 | B | Os seletores nativos de data e hora seguem o idioma do telemóvel e podem mostrar 12 h. Decidir se se aceita isso ou se se usa um campo próprio de 24 h. |
 
 ## 5. Funcionalidades que ficaram de fora
@@ -72,7 +72,9 @@ Precisam de decisão da equipa, porque mexem no contrato que o P2.3 (`@app/share
 
 | # | Ecrã | Utilizador | Passos | Esperado | Obtido | Prio. |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| 1 | Entregas, chegada | — | Confirmar a chegada no mesmo minuto de uma partida guardada com segundos | Aceite | Recusada. Visto no código, não reproduzido | C |
+| 2 | Entregas, editar viagem ou talão | — | Guardar sem mudar as horas | Instante original mantido | Perdem-se os segundos da viagem; na hora repetida da mudança para o inverno o desvio pode mudar. Visto no código | C |
+| 3 | Talão de pesagem | — | Processamento que atravessa a meia-noite | Aceite | "end must be after start", porque início e fim usam a mesma data. Visto no código | B |
 
 ## 7. Como testar
 

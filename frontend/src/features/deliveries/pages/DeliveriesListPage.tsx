@@ -11,9 +11,9 @@ import { RecordCard } from '../../../components/ui/RecordCard'
 import { Stat } from '../../../components/ui/Stat'
 import { DeliveryStatusTag } from '../../../components/ui/StatusTag'
 import { usePermission, useSession } from '../../../data/session'
-import { formatDate, formatKg, formatTime } from '../../../lib/format'
+import { businessToday, formatDate, formatKg, formatTime, zonedParts } from '../../../lib/format'
 import type { Delivery, DeliveryStatus } from '../../../mocks/types'
-import { counts, deliveryInScope, localDate, paths } from '../lib/deliveryData'
+import { counts, deliveryInScope, paths } from '../lib/deliveryData'
 import { useDeliveryData, type DeliveryData } from '../lib/useDeliveryData'
 
 type Filter = 'today' | DeliveryStatus | 'all'
@@ -27,22 +27,27 @@ const filters: { value: Filter; label: string; empty: string }[] = [
 ]
 
 /** Today = left or arrived today, plus anything still on the road. */
-function matches(delivery: Delivery, filter: Filter, today: string): boolean {
+function matches(delivery: Delivery, filter: Filter, today: string, timeZone: string): boolean {
   if (filter === 'all') return true
   if (filter === 'today')
-    return delivery.status === 'in_transport' || localDate(delivery.departedAt) === today || localDate(delivery.arrivedAt) === today
+    return (
+      delivery.status === 'in_transport' ||
+      zonedParts(delivery.departedAt, timeZone).date === today ||
+      (delivery.arrivedAt !== null && zonedParts(delivery.arrivedAt, timeZone).date === today)
+    )
   return delivery.status === filter
 }
 
-function tripTitle(d: Delivery): string {
-  if (d.status === 'delivered' && d.arrivedAt) return `Trip ${d.tripNumber} · arrived ${formatTime(d.arrivedAt)}`
-  return `Trip ${d.tripNumber} · left ${formatTime(d.departedAt)}`
+function tripTitle(d: Delivery, timeZone: string): string {
+  if (d.status === 'delivered' && d.arrivedAt) return `Trip ${d.tripNumber} · arrived ${formatTime(d.arrivedAt, timeZone)}`
+  return `Trip ${d.tripNumber} · left ${formatTime(d.departedAt, timeZone)}`
 }
 
 function TripCard({ delivery, data, today }: { delivery: Delivery; data: DeliveryData; today: string }) {
+  const { workspace } = useSession()
   const ticket = data.ticketByDelivery.get(delivery.id)
   const driver = data.workers.get(delivery.driverWorkerId)?.fullName ?? 'Unknown driver'
-  const eventDate = localDate(delivery.arrivedAt ?? delivery.departedAt)
+  const eventDate = zonedParts(delivery.arrivedAt ?? delivery.departedAt, workspace.timezone).date
   const weight =
     delivery.status === 'cancelled' ? (
       <span className="text-small text-muted">Not counted towards totals</span>
@@ -55,7 +60,7 @@ function TripCard({ delivery, data, today }: { delivery: Delivery; data: Deliver
   return (
     <RecordCard sync={delivery.sync} to={paths.detail(delivery.id)} footer={weight}>
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-        <h3 className="font-bold">{tripTitle(delivery)}</h3>
+        <h3 className="font-bold">{tripTitle(delivery, workspace.timezone)}</h3>
         <DeliveryStatusTag status={delivery.status} />
       </div>
       <p className="flex flex-wrap gap-x-3.5 gap-y-1 text-small text-muted">
@@ -73,7 +78,8 @@ function TripCard({ delivery, data, today }: { delivery: Delivery; data: Deliver
 
 /** BR-038/BR-039: trips that arrived today and are Delivered, non-cancelled. */
 function TodayTotals({ trips, data, today }: { trips: Delivery[]; data: DeliveryData; today: string }) {
-  const counted = trips.filter((d) => counts(d) && localDate(d.arrivedAt) === today)
+  const { workspace } = useSession()
+  const counted = trips.filter((d) => counts(d) && d.arrivedAt !== null && zonedParts(d.arrivedAt, workspace.timezone).date === today)
   const weights = counted.map((d) => data.ticketByDelivery.get(d.id)?.assignedKg ?? null)
   const known = weights.filter((w): w is number => w !== null)
   const missing = weights.length - known.length
@@ -99,18 +105,18 @@ function TodayTotals({ trips, data, today }: { trips: Delivery[]; data: Delivery
 
 export default function DeliveriesListPage() {
   const { campaign, isLoading: campaignLoading } = useCurrentCampaign()
-  const { user } = useSession()
+  const { user, workspace } = useSession()
   const canRecord = usePermission('deliveries.record')
   const { data, isLoading, isError, refetch } = useDeliveryData()
   const [filter, setFilter] = useState<Filter>('today')
-  const today = localDate()
+  const today = businessToday(workspace.timezone)
 
   const trips = campaign
     ? data.deliveries
         .filter((d) => d.campaignId === campaign.id && deliveryInScope(user, d))
-        .sort((a, b) => b.departedAt.localeCompare(a.departedAt))
+        .sort((a, b) => Date.parse(b.departedAt) - Date.parse(a.departedAt))
     : []
-  const shown = trips.filter((d) => matches(d, filter, today))
+  const shown = trips.filter((d) => matches(d, filter, today, workspace.timezone))
   const active = filters.find((f) => f.value === filter)!
 
   let content

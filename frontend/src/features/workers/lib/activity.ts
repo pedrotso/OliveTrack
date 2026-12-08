@@ -106,7 +106,7 @@ export function computeActivity(periods: WorkPeriod[], attendance: Attendance[],
   }
 
   const days = [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date))
-  for (const day of days) day.periods.sort((a, b) => a.start.localeCompare(b.start))
+  for (const day of days) day.periods.sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
   incomplete.sort((a, b) => b.date.localeCompare(a.date))
 
   return {
