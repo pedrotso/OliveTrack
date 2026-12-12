@@ -6,3 +6,915 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+enum SystemRole {
+  standard
+  technical_administrator
+
+  @@map("system_role")
+}
+
+enum AccountStatus {
+  pending
+  active
+  disabled
+
+  @@map("account_status")
+}
+
+enum WorkspaceStatus {
+  pending
+  active
+
+  @@map("workspace_status")
+}
+
+enum WorkspaceRole {
+  owner
+  manager
+
+  @@map("workspace_role")
+}
+
+enum AccessStatus {
+  pending
+  active
+  revoked
+
+  @@map("access_status")
+}
+
+enum InvitationStatus {
+  pending
+  accepted
+  revoked
+  expired
+
+  @@map("invitation_status")
+}
+
+enum CampaignStatus {
+  planned
+  in_progress
+  closed
+
+  @@map("campaign_status")
+}
+
+enum OfficialIdType {
+  dni
+  nie
+  other
+
+  @@map("official_id_type")
+}
+
+enum AttendanceStatus {
+  present
+  absent
+
+  @@map("attendance_status")
+}
+
+enum DeliveryStatus {
+  in_transport
+  delivered
+  cancelled
+
+  @@map("delivery_status")
+}
+
+enum ValuationStatus {
+  provisional
+  final
+
+  @@map("valuation_status")
+}
+
+enum DocumentOrigin {
+  uploaded
+  generated
+
+  @@map("document_origin")
+}
+
+model User {
+  id                           String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                         String                 @db.Text
+  normalisedEmail              String                 @map("normalised_email") @db.Text
+  emailVerifiedAt              DateTime?              @map("email_verified_at") @db.Timestamptz(3)
+  provisionedByAdminId         String?                @map("provisioned_by_admin_id") @db.Uuid
+  accountStatus                AccountStatus          @default(pending) @map("account_status")
+  systemRole                   SystemRole             @default(standard) @map("system_role")
+  createdAt                    DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                    DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision                     Int                    @default(1)
+  provisionedByAdmin           User?                  @relation("app_user_provisioned_by_admin_fk", fields: [provisionedByAdminId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "app_user_provisioned_by_admin_fk")
+  provisionedUsers             User[]                 @relation("app_user_provisioned_by_admin_fk")
+  workspaceMemberships         WorkspaceMembership[]  @relation("workspace_membership_user_fk")
+  createdPropertys             Property[]             @relation("property_created_by_user_fk")
+  createdParcels               Parcel[]               @relation("parcel_created_by_user_fk")
+  createdHarvestCampaigns      HarvestCampaign[]      @relation("harvest_campaign_created_by_user_fk")
+  createdWorkers               Worker[]               @relation("worker_created_by_user_fk")
+  createdWorkPlans             WorkPlan[]             @relation("work_plan_created_by_user_fk")
+  createdPlannedAssignments    PlannedAssignment[]    @relation("planned_assignment_created_by_user_fk")
+  createdPlannedWorkPeriods    PlannedWorkPeriod[]    @relation("planned_work_period_created_by_user_fk")
+  createdPlannedBreaks         PlannedBreak[]         @relation("planned_break_created_by_user_fk")
+  createdDailyAttendances      DailyAttendance[]      @relation("daily_attendance_created_by_user_fk")
+  createdActualWorkAssignments ActualWorkAssignment[] @relation("actual_work_assignment_created_by_user_fk")
+  createdWorkPeriods           WorkPeriod[]           @relation("work_period_created_by_user_fk")
+  createdWorkBreaks            WorkBreak[]            @relation("work_break_created_by_user_fk")
+  createdDeliverys             Delivery[]             @relation("delivery_created_by_user_fk")
+  cancelledDeliveries          Delivery[]             @relation("delivery_cancelled_by_user_fk")
+  createdTransportRecords      TransportRecord[]      @relation("transport_record_created_by_user_fk")
+  createdOliveBatchs           OliveBatch[]           @relation("olive_batch_created_by_user_fk")
+  createdWeighingTickets       WeighingTicket[]       @relation("weighing_ticket_created_by_user_fk")
+  createdTicketAdjustments     TicketAdjustment[]     @relation("ticket_adjustment_created_by_user_fk")
+  createdYieldAnalysiss        YieldAnalysis[]        @relation("yield_analysis_created_by_user_fk")
+  createdTicketValuations      TicketValuation[]      @relation("ticket_valuation_created_by_user_fk")
+  createdDocuments             Document[]             @relation("document_created_by_user_fk")
+  createdDocumentVersions      DocumentVersion[]      @relation("document_version_created_by_user_fk")
+  initiatedSignatures          WorkerSignature[]      @relation("worker_signature_initiated_by_user_fk")
+  createdStoredFiles           StoredFile[]           @relation("stored_file_created_by_user_fk")
+  createdSourceAttachments     SourceAttachment[]     @relation("source_attachment_created_by_user_fk")
+  createdDocumentTemplates     DocumentTemplate[]     @relation("document_template_created_by_user_fk")
+
+  @@unique([normalisedEmail], map: "app_user_normalised_email_key")
+  @@map("app_user")
+}
+
+model Workspace {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                  String                 @db.Text
+  businessTimezone      String                 @map("business_timezone") @db.Text
+  status                WorkspaceStatus        @default(pending)
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision              Int                    @default(1)
+  workspaceMemberships  WorkspaceMembership[]  @relation("workspace_membership_workspace_fk")
+  managerInvitations    ManagerInvitation[]    @relation("manager_invitation_workspace_fk")
+  accessGrants          AccessGrant[]          @relation("access_grant_workspace_fk")
+  workerAvailabilitys   WorkerAvailability[]   @relation("worker_availability_workspace_fk")
+  propertys             Property[]             @relation("property_workspace_fk")
+  parcels               Parcel[]               @relation("parcel_workspace_fk")
+  harvestCampaigns      HarvestCampaign[]      @relation("harvest_campaign_workspace_fk")
+  campaignCoverages     CampaignCoverage[]     @relation("campaign_coverage_workspace_fk")
+  workers               Worker[]               @relation("worker_workspace_fk")
+  workPlans             WorkPlan[]             @relation("work_plan_workspace_fk")
+  plannedAssignments    PlannedAssignment[]    @relation("planned_assignment_workspace_fk")
+  plannedWorkPeriods    PlannedWorkPeriod[]    @relation("planned_work_period_workspace_fk")
+  plannedBreaks         PlannedBreak[]         @relation("planned_break_workspace_fk")
+  dailyAttendances      DailyAttendance[]      @relation("daily_attendance_workspace_fk")
+  actualWorkAssignments ActualWorkAssignment[] @relation("actual_work_assignment_workspace_fk")
+  workPeriods           WorkPeriod[]           @relation("work_period_workspace_fk")
+  workBreaks            WorkBreak[]            @relation("work_break_workspace_fk")
+  deliverys             Delivery[]             @relation("delivery_workspace_fk")
+  transportRecords      TransportRecord[]      @relation("transport_record_workspace_fk")
+  oliveBatchs           OliveBatch[]           @relation("olive_batch_workspace_fk")
+  weighingTickets       WeighingTicket[]       @relation("weighing_ticket_workspace_fk")
+  ticketAdjustments     TicketAdjustment[]     @relation("ticket_adjustment_workspace_fk")
+  yieldAnalysiss        YieldAnalysis[]        @relation("yield_analysis_workspace_fk")
+  ticketValuations      TicketValuation[]      @relation("ticket_valuation_workspace_fk")
+  documents             Document[]             @relation("document_workspace_fk")
+  documentVersions      DocumentVersion[]      @relation("document_version_workspace_fk")
+  workerSignatures      WorkerSignature[]      @relation("worker_signature_workspace_fk")
+  storedFiles           StoredFile[]           @relation("stored_file_workspace_fk")
+  sourceAttachments     SourceAttachment[]     @relation("source_attachment_workspace_fk")
+  documentTemplates     DocumentTemplate[]     @relation("document_template_workspace_fk")
+  documentRenditions    DocumentRendition[]    @relation("document_rendition_workspace_fk")
+
+  @@map("workspace")
+}
+
+model WorkspaceMembership {
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId         String               @map("workspace_id") @db.Uuid
+  userId              String               @map("user_id") @db.Uuid
+  workspaceRole       WorkspaceRole        @map("workspace_role")
+  revokedAt           DateTime?            @map("revoked_at") @db.Timestamptz(3)
+  accessStatus        AccessStatus         @default(pending) @map("access_status")
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision            Int                  @default(1)
+  workspace           Workspace            @relation("workspace_membership_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "workspace_membership_workspace_fk")
+  user                User                 @relation("workspace_membership_user_fk", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "workspace_membership_user_fk")
+  issuedInvitations   ManagerInvitation[]  @relation("manager_invitation_invited_by_membership_fk")
+  acceptedInvitations ManagerInvitation[]  @relation("manager_invitation_accepted_membership_fk")
+  accessGrants        AccessGrant[]        @relation("access_grant_membership_fk")
+  workerAvailability  WorkerAvailability[] @relation("worker_availability_membership_fk")
+
+  @@unique([workspaceId, id], map: "workspace_membership_workspace_id_key")
+  @@unique([workspaceId, userId], map: "workspace_membership_workspace_user_key")
+  @@map("workspace_membership")
+}
+
+model ManagerInvitation {
+  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId          String               @map("workspace_id") @db.Uuid
+  recipientEmail       String               @map("recipient_email") @db.Text
+  invitedByUserId      String               @map("invited_by_user_id") @db.Uuid
+  acceptedMembershipId String?              @map("accepted_membership_id") @db.Uuid
+  expiresAt            DateTime             @map("expires_at") @db.Timestamptz(3)
+  acceptedAt           DateTime?            @map("accepted_at") @db.Timestamptz(3)
+  initialGrants        Json                 @map("initial_grants") @db.JsonB
+  invitationStatus     InvitationStatus     @default(pending) @map("invitation_status")
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision             Int                  @default(1)
+  workspace            Workspace            @relation("manager_invitation_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "manager_invitation_workspace_fk")
+  invitedByMembership  WorkspaceMembership  @relation("manager_invitation_invited_by_membership_fk", fields: [workspaceId, invitedByUserId], references: [workspaceId, userId], onDelete: Restrict, onUpdate: Restrict, map: "manager_invitation_invited_by_membership_fk")
+  acceptedMembership   WorkspaceMembership? @relation("manager_invitation_accepted_membership_fk", fields: [workspaceId, acceptedMembershipId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "manager_invitation_accepted_membership_fk")
+
+  @@unique([workspaceId, id], map: "manager_invitation_workspace_id_key")
+  @@index([workspaceId, recipientEmail], map: "manager_invitation_recipient_idx")
+  @@map("manager_invitation")
+}
+
+model AccessGrant {
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId   String              @map("workspace_id") @db.Uuid
+  membershipId  String              @map("membership_id") @db.Uuid
+  operationCode String              @map("operation_code") @db.Text
+  propertyId    String              @map("property_id") @db.Uuid
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision      Int                 @default(1)
+  workspace     Workspace           @relation("access_grant_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "access_grant_workspace_fk")
+  membership    WorkspaceMembership @relation("access_grant_membership_fk", fields: [workspaceId, membershipId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "access_grant_membership_fk")
+  property      Property            @relation("access_grant_property_fk", fields: [workspaceId, propertyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "access_grant_property_fk")
+
+  @@unique([workspaceId, id], map: "access_grant_workspace_id_key")
+  @@unique([membershipId, operationCode, propertyId], map: "access_grant_scope_key")
+  @@index([workspaceId, propertyId], map: "access_grant_property_idx")
+  @@map("access_grant")
+}
+
+/// Explicit worker availability for a manager membership within the same workspace.
+model WorkerAvailability {
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId  String              @map("workspace_id") @db.Uuid
+  membershipId String              @map("membership_id") @db.Uuid
+  workerId     String              @map("worker_id") @db.Uuid
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision     Int                 @default(1)
+  workspace    Workspace           @relation("worker_availability_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "worker_availability_workspace_fk")
+  membership   WorkspaceMembership @relation("worker_availability_membership_fk", fields: [workspaceId, membershipId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "worker_availability_membership_fk")
+  worker       Worker              @relation("worker_availability_worker_fk", fields: [workspaceId, workerId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "worker_availability_worker_fk")
+
+  @@unique([workspaceId, id], map: "worker_availability_workspace_id_key")
+  @@unique([membershipId, workerId], map: "worker_availability_membership_worker_key")
+  @@index([workspaceId, workerId], map: "worker_availability_worker_idx")
+  @@map("worker_availability")
+}
+
+model Property {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId           String                 @map("workspace_id") @db.Uuid
+  createdByUserId       String?                @map("created_by_user_id") @db.Uuid
+  name                  String                 @db.Text
+  textualLocation       String                 @map("textual_location") @db.Text
+  declaredAreaHa        Decimal?               @map("declared_area_ha") @db.Decimal(24, 10)
+  oliveVarieties        Json?                  @map("olive_varieties") @db.JsonB
+  archivedAt            DateTime?              @map("archived_at") @db.Timestamptz(3)
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision              Int                    @default(1)
+  workspace             Workspace              @relation("property_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "property_workspace_fk")
+  createdByUser         User?                  @relation("property_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "property_created_by_user_fk")
+  accessGrants          AccessGrant[]          @relation("access_grant_property_fk")
+  parcels               Parcel[]               @relation("parcel_property_fk")
+  campaignCoverages     CampaignCoverage[]     @relation("campaign_coverage_property_fk")
+  plannedAssignments    PlannedAssignment[]    @relation("planned_assignment_property_fk")
+  actualWorkAssignments ActualWorkAssignment[] @relation("actual_work_assignment_property_fk")
+  transportRecords      TransportRecord[]      @relation("transport_record_declared_origin_property_fk")
+  oliveBatchs           OliveBatch[]           @relation("olive_batch_property_fk")
+
+  @@unique([workspaceId, id], map: "property_workspace_id_key")
+  @@map("property")
+}
+
+model Parcel {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId           String                 @map("workspace_id") @db.Uuid
+  createdByUserId       String?                @map("created_by_user_id") @db.Uuid
+  propertyId            String                 @map("property_id") @db.Uuid
+  name                  String                 @db.Text
+  declaredAreaHa        Decimal?               @map("declared_area_ha") @db.Decimal(24, 10)
+  oliveVarieties        Json?                  @map("olive_varieties") @db.JsonB
+  archivedAt            DateTime?              @map("archived_at") @db.Timestamptz(3)
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision              Int                    @default(1)
+  workspace             Workspace              @relation("parcel_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "parcel_workspace_fk")
+  createdByUser         User?                  @relation("parcel_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "parcel_created_by_user_fk")
+  property              Property               @relation("parcel_property_fk", fields: [workspaceId, propertyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "parcel_property_fk")
+  campaignCoverages     CampaignCoverage[]     @relation("campaign_coverage_parcel_fk")
+  plannedAssignments    PlannedAssignment[]    @relation("planned_assignment_parcel_fk")
+  actualWorkAssignments ActualWorkAssignment[] @relation("actual_work_assignment_parcel_fk")
+  transportRecords      TransportRecord[]      @relation("transport_record_declared_origin_parcel_fk")
+  oliveBatchs           OliveBatch[]           @relation("olive_batch_parcel_fk")
+
+  @@unique([workspaceId, id], map: "parcel_workspace_id_key")
+  @@unique([workspaceId, propertyId, id], map: "parcel_property_identity_key")
+  @@map("parcel")
+}
+
+model HarvestCampaign {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String                 @map("workspace_id") @db.Uuid
+  createdByUserId   String?                @map("created_by_user_id") @db.Uuid
+  name              String                 @db.Text
+  plannedStartDate  DateTime               @map("planned_start_date") @db.Date
+  actualStartDate   DateTime?              @map("actual_start_date") @db.Date
+  actualEndDate     DateTime?              @map("actual_end_date") @db.Date
+  archivedAt        DateTime?              @map("archived_at") @db.Timestamptz(3)
+  lifecycleStatus   CampaignStatus         @default(planned) @map("lifecycle_status")
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision          Int                    @default(1)
+  workspace         Workspace              @relation("harvest_campaign_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "harvest_campaign_workspace_fk")
+  createdByUser     User?                  @relation("harvest_campaign_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "harvest_campaign_created_by_user_fk")
+  coverage          CampaignCoverage[]     @relation("campaign_coverage_campaign_fk")
+  workPlans         WorkPlan[]             @relation("work_plan_campaign_fk")
+  actualAssignments ActualWorkAssignment[] @relation("actual_work_assignment_campaign_fk")
+  deliveries        Delivery[]             @relation("delivery_campaign_fk")
+
+  @@unique([workspaceId, id], map: "harvest_campaign_workspace_id_key")
+  @@index([workspaceId, plannedStartDate], map: "harvest_campaign_start_idx")
+  @@map("harvest_campaign")
+}
+
+model CampaignCoverage {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String          @map("workspace_id") @db.Uuid
+  campaignId  String          @map("campaign_id") @db.Uuid
+  propertyId  String          @map("property_id") @db.Uuid
+  parcelId    String?         @map("parcel_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision    Int             @default(1)
+  workspace   Workspace       @relation("campaign_coverage_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "campaign_coverage_workspace_fk")
+  campaign    HarvestCampaign @relation("campaign_coverage_campaign_fk", fields: [workspaceId, campaignId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "campaign_coverage_campaign_fk")
+  property    Property        @relation("campaign_coverage_property_fk", fields: [workspaceId, propertyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "campaign_coverage_property_fk")
+  parcel      Parcel?         @relation("campaign_coverage_parcel_fk", fields: [workspaceId, propertyId, parcelId], references: [workspaceId, propertyId, id], onDelete: Restrict, onUpdate: Restrict, map: "campaign_coverage_parcel_fk")
+
+  @@unique([workspaceId, id], map: "campaign_coverage_workspace_id_key")
+  @@index([workspaceId, propertyId, parcelId], map: "campaign_coverage_area_idx")
+  @@map("campaign_coverage")
+}
+
+model Worker {
+  id                    String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId           String               @map("workspace_id") @db.Uuid
+  createdByUserId       String?              @map("created_by_user_id") @db.Uuid
+  fullName              String               @map("full_name") @db.Text
+  telephone             String               @db.Text
+  officialIdType        OfficialIdType       @map("official_id_type")
+  officialIdCountry     String               @map("official_id_country") @db.Text
+  officialIdNumber      String               @map("official_id_number") @db.Text
+  officialIdDescription String?              @map("official_id_description") @db.Text
+  fiscalId              String?              @map("fiscal_id") @db.Text
+  capabilityDescription String?              @map("capability_description") @db.Text
+  archivedAt            DateTime?            @map("archived_at") @db.Timestamptz(3)
+  canOperateMachinery   Boolean              @default(false) @map("can_operate_machinery")
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision              Int                  @default(1)
+  workspace             Workspace            @relation("worker_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "worker_workspace_fk")
+  createdByUser         User?                @relation("worker_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "worker_created_by_user_fk")
+  availability          WorkerAvailability[] @relation("worker_availability_worker_fk")
+  plannedAssignments    PlannedAssignment[]  @relation("planned_assignment_worker_fk")
+  attendance            DailyAttendance[]    @relation("daily_attendance_worker_fk")
+  transportRecords      TransportRecord[]    @relation("transport_record_driver_worker_fk")
+  documents             Document[]           @relation("document_worker_fk")
+
+  @@unique([workspaceId, id], map: "worker_workspace_id_key")
+  @@map("worker")
+}
+
+model WorkPlan {
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String              @map("workspace_id") @db.Uuid
+  createdByUserId String?             @map("created_by_user_id") @db.Uuid
+  campaignId      String              @map("campaign_id") @db.Uuid
+  workDate        DateTime            @map("work_date") @db.Date
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision        Int                 @default(1)
+  workspace       Workspace           @relation("work_plan_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "work_plan_workspace_fk")
+  createdByUser   User?               @relation("work_plan_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "work_plan_created_by_user_fk")
+  campaign        HarvestCampaign     @relation("work_plan_campaign_fk", fields: [workspaceId, campaignId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "work_plan_campaign_fk")
+  assignments     PlannedAssignment[] @relation("planned_assignment_plan_fk")
+
+  @@unique([workspaceId, id], map: "work_plan_workspace_id_key")
+  @@unique([workspaceId, campaignId, workDate], map: "work_plan_campaign_date_key")
+  @@map("work_plan")
+}
+
+model PlannedAssignment {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String                 @map("workspace_id") @db.Uuid
+  createdByUserId   String?                @map("created_by_user_id") @db.Uuid
+  planId            String                 @map("plan_id") @db.Uuid
+  workerId          String                 @map("worker_id") @db.Uuid
+  propertyId        String                 @map("property_id") @db.Uuid
+  parcelId          String?                @map("parcel_id") @db.Uuid
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision          Int                    @default(1)
+  workspace         Workspace              @relation("planned_assignment_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "planned_assignment_workspace_fk")
+  createdByUser     User?                  @relation("planned_assignment_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "planned_assignment_created_by_user_fk")
+  plan              WorkPlan               @relation("planned_assignment_plan_fk", fields: [workspaceId, planId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "planned_assignment_plan_fk")
+  worker            Worker                 @relation("planned_assignment_worker_fk", fields: [workspaceId, workerId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "planned_assignment_worker_fk")
+  property          Property               @relation("planned_assignment_property_fk", fields: [workspaceId, propertyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "planned_assignment_property_fk")
+  parcel            Parcel?                @relation("planned_assignment_parcel_fk", fields: [workspaceId, propertyId, parcelId], references: [workspaceId, propertyId, id], onDelete: Restrict, onUpdate: Restrict, map: "planned_assignment_parcel_fk")
+  periods           PlannedWorkPeriod[]    @relation("planned_work_period_assignment_fk")
+  breaks            PlannedBreak[]         @relation("planned_break_assignment_fk")
+  actualAssignments ActualWorkAssignment[] @relation("actual_work_assignment_source_assignment_fk")
+
+  @@unique([workspaceId, id], map: "planned_assignment_workspace_id_key")
+  @@index([workspaceId, propertyId, parcelId], map: "planned_assignment_area_idx")
+  @@unique([workspaceId, workerId, id], map: "planned_assignment_worker_identity_key")
+  @@map("planned_assignment")
+}
+
+model PlannedWorkPeriod {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String            @map("workspace_id") @db.Uuid
+  createdByUserId String?           @map("created_by_user_id") @db.Uuid
+  assignmentId    String            @map("assignment_id") @db.Uuid
+  workerId        String            @map("worker_id") @db.Uuid
+  plannedStart    DateTime          @map("planned_start") @db.Timestamptz(3)
+  plannedEnd      DateTime          @map("planned_end") @db.Timestamptz(3)
+  captureTimezone String            @map("capture_timezone") @db.Text
+  taskCode        String?           @map("task_code") @db.Text
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision        Int               @default(1)
+  workspace       Workspace         @relation("planned_work_period_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "planned_work_period_workspace_fk")
+  createdByUser   User?             @relation("planned_work_period_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "planned_work_period_created_by_user_fk")
+  assignment      PlannedAssignment @relation("planned_work_period_assignment_fk", fields: [workspaceId, workerId, assignmentId], references: [workspaceId, workerId, id], onDelete: Restrict, onUpdate: Restrict, map: "planned_work_period_assignment_fk")
+
+  @@unique([workspaceId, id], map: "planned_work_period_workspace_id_key")
+  @@index([workspaceId, workerId, assignmentId], map: "planned_work_period_assignment_idx")
+  @@map("planned_work_period")
+}
+
+model PlannedBreak {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String            @map("workspace_id") @db.Uuid
+  createdByUserId String?           @map("created_by_user_id") @db.Uuid
+  assignmentId    String            @map("assignment_id") @db.Uuid
+  workerId        String            @map("worker_id") @db.Uuid
+  breakStart      DateTime          @map("break_start") @db.Timestamptz(3)
+  breakEnd        DateTime          @map("break_end") @db.Timestamptz(3)
+  captureTimezone String            @map("capture_timezone") @db.Text
+  countsAsWork    Boolean           @map("counts_as_work")
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision        Int               @default(1)
+  workspace       Workspace         @relation("planned_break_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "planned_break_workspace_fk")
+  createdByUser   User?             @relation("planned_break_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "planned_break_created_by_user_fk")
+  assignment      PlannedAssignment @relation("planned_break_assignment_fk", fields: [workspaceId, workerId, assignmentId], references: [workspaceId, workerId, id], onDelete: Restrict, onUpdate: Restrict, map: "planned_break_assignment_fk")
+
+  @@unique([workspaceId, id], map: "planned_break_workspace_id_key")
+  @@index([workspaceId, workerId, assignmentId], map: "planned_break_assignment_idx")
+  @@map("planned_break")
+}
+
+model DailyAttendance {
+  id               String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String                 @map("workspace_id") @db.Uuid
+  createdByUserId  String?                @map("created_by_user_id") @db.Uuid
+  workerId         String                 @map("worker_id") @db.Uuid
+  workDate         DateTime               @map("work_date") @db.Date
+  attendanceStatus AttendanceStatus       @map("attendance_status")
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision         Int                    @default(1)
+  workspace        Workspace              @relation("daily_attendance_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "daily_attendance_workspace_fk")
+  createdByUser    User?                  @relation("daily_attendance_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "daily_attendance_created_by_user_fk")
+  worker           Worker                 @relation("daily_attendance_worker_fk", fields: [workspaceId, workerId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "daily_attendance_worker_fk")
+  assignments      ActualWorkAssignment[] @relation("actual_work_assignment_attendance_fk")
+  breaks           WorkBreak[]            @relation("work_break_attendance_fk")
+
+  @@unique([workspaceId, id], map: "daily_attendance_workspace_id_key")
+  @@unique([workspaceId, workerId, workDate], map: "daily_attendance_worker_date_key")
+  @@unique([workspaceId, workerId, id], map: "daily_attendance_worker_identity_key")
+  @@unique([workspaceId, workerId, attendanceStatus, id], map: "daily_attendance_worker_status_identity_key")
+  @@map("daily_attendance")
+}
+
+model ActualWorkAssignment {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId        String             @map("workspace_id") @db.Uuid
+  createdByUserId    String?            @map("created_by_user_id") @db.Uuid
+  attendanceId       String             @map("attendance_id") @db.Uuid
+  workerId           String             @map("worker_id") @db.Uuid
+  campaignId         String             @map("campaign_id") @db.Uuid
+  propertyId         String             @map("property_id") @db.Uuid
+  parcelId           String?            @map("parcel_id") @db.Uuid
+  sourceAssignmentId String?            @map("source_assignment_id") @db.Uuid
+  attendanceStatus   AttendanceStatus   @default(present) @map("attendance_status")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision           Int                @default(1)
+  workspace          Workspace          @relation("actual_work_assignment_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "actual_work_assignment_workspace_fk")
+  createdByUser      User?              @relation("actual_work_assignment_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "actual_work_assignment_created_by_user_fk")
+  attendance         DailyAttendance    @relation("actual_work_assignment_attendance_fk", fields: [workspaceId, workerId, attendanceStatus, attendanceId], references: [workspaceId, workerId, attendanceStatus, id], onDelete: Restrict, onUpdate: Restrict, map: "actual_work_assignment_attendance_fk")
+  campaign           HarvestCampaign    @relation("actual_work_assignment_campaign_fk", fields: [workspaceId, campaignId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "actual_work_assignment_campaign_fk")
+  sourceAssignment   PlannedAssignment? @relation("actual_work_assignment_source_assignment_fk", fields: [workspaceId, workerId, sourceAssignmentId], references: [workspaceId, workerId, id], onDelete: Restrict, onUpdate: Restrict, map: "actual_work_assignment_source_assignment_fk")
+  property           Property           @relation("actual_work_assignment_property_fk", fields: [workspaceId, propertyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "actual_work_assignment_property_fk")
+  parcel             Parcel?            @relation("actual_work_assignment_parcel_fk", fields: [workspaceId, propertyId, parcelId], references: [workspaceId, propertyId, id], onDelete: Restrict, onUpdate: Restrict, map: "actual_work_assignment_parcel_fk")
+  periods            WorkPeriod[]       @relation("work_period_assignment_fk")
+
+  @@unique([workspaceId, id], map: "actual_work_assignment_workspace_id_key")
+  @@index([workspaceId, propertyId, parcelId], map: "actual_work_assignment_area_idx")
+  @@unique([workspaceId, workerId, id], map: "actual_work_assignment_worker_identity_key")
+  @@index([workspaceId, campaignId], map: "actual_work_assignment_campaign_idx")
+  @@index([workspaceId, workerId, sourceAssignmentId], map: "actual_work_assignment_source_idx")
+  @@map("actual_work_assignment")
+}
+
+model WorkPeriod {
+  id              String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String               @map("workspace_id") @db.Uuid
+  createdByUserId String?              @map("created_by_user_id") @db.Uuid
+  assignmentId    String               @map("assignment_id") @db.Uuid
+  workerId        String               @map("worker_id") @db.Uuid
+  actualStart     DateTime             @map("actual_start") @db.Timestamptz(3)
+  actualEnd       DateTime             @map("actual_end") @db.Timestamptz(3)
+  captureTimezone String               @map("capture_timezone") @db.Text
+  taskCode        String               @map("task_code") @db.Text
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision        Int                  @default(1)
+  workspace       Workspace            @relation("work_period_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "work_period_workspace_fk")
+  createdByUser   User?                @relation("work_period_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "work_period_created_by_user_fk")
+  assignment      ActualWorkAssignment @relation("work_period_assignment_fk", fields: [workspaceId, workerId, assignmentId], references: [workspaceId, workerId, id], onDelete: Restrict, onUpdate: Restrict, map: "work_period_assignment_fk")
+
+  @@unique([workspaceId, id], map: "work_period_workspace_id_key")
+  @@index([workspaceId, workerId, assignmentId], map: "work_period_assignment_idx")
+  @@map("work_period")
+}
+
+model WorkBreak {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String          @map("workspace_id") @db.Uuid
+  createdByUserId String?         @map("created_by_user_id") @db.Uuid
+  attendanceId    String          @map("attendance_id") @db.Uuid
+  workerId        String          @map("worker_id") @db.Uuid
+  breakStart      DateTime        @map("break_start") @db.Timestamptz(3)
+  breakEnd        DateTime        @map("break_end") @db.Timestamptz(3)
+  captureTimezone String          @map("capture_timezone") @db.Text
+  countsAsWork    Boolean         @map("counts_as_work")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision        Int             @default(1)
+  workspace       Workspace       @relation("work_break_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "work_break_workspace_fk")
+  createdByUser   User?           @relation("work_break_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "work_break_created_by_user_fk")
+  attendance      DailyAttendance @relation("work_break_attendance_fk", fields: [workspaceId, workerId, attendanceId], references: [workspaceId, workerId, id], onDelete: Restrict, onUpdate: Restrict, map: "work_break_attendance_fk")
+
+  @@unique([workspaceId, id], map: "work_break_workspace_id_key")
+  @@index([workspaceId, workerId, attendanceId], map: "work_break_attendance_idx")
+  @@map("work_break")
+}
+
+// Logical models below are materialized by P3.2.
+model Delivery {
+  id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId        String           @map("workspace_id") @db.Uuid
+  createdByUserId    String?          @map("created_by_user_id") @db.Uuid
+  campaignId         String           @map("campaign_id") @db.Uuid
+  destinationName    String           @map("destination_name") @db.Text
+  deliveredAt        DateTime?        @map("delivered_at") @db.Timestamptz(3)
+  cancelledAt        DateTime?        @map("cancelled_at") @db.Timestamptz(3)
+  cancelledByUserId  String?          @map("cancelled_by_user_id") @db.Uuid
+  cancellationReason String?          @map("cancellation_reason") @db.Text
+  deliveryStatus     DeliveryStatus   @default(in_transport) @map("delivery_status")
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision           Int              @default(1)
+  workspace          Workspace        @relation("delivery_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "delivery_workspace_fk")
+  createdByUser      User?            @relation("delivery_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "delivery_created_by_user_fk")
+  campaign           HarvestCampaign  @relation("delivery_campaign_fk", fields: [workspaceId, campaignId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "delivery_campaign_fk")
+  cancelledByUser    User?            @relation("delivery_cancelled_by_user_fk", fields: [cancelledByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "delivery_cancelled_by_user_fk")
+  transport          TransportRecord? @relation("transport_record_delivery_fk")
+  batches            OliveBatch[]     @relation("olive_batch_delivery_fk")
+  ticket             WeighingTicket?  @relation("weighing_ticket_delivery_fk")
+  analysis           YieldAnalysis?   @relation("yield_analysis_delivery_fk")
+
+  @@unique([workspaceId, id], map: "delivery_workspace_id_key")
+  @@index([workspaceId, campaignId], map: "delivery_campaign_idx")
+  @@map("delivery")
+}
+
+model TransportRecord {
+  id                         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId                String    @map("workspace_id") @db.Uuid
+  createdByUserId            String?   @map("created_by_user_id") @db.Uuid
+  deliveryId                 String    @map("delivery_id") @db.Uuid
+  driverWorkerId             String    @map("driver_worker_id") @db.Uuid
+  vehicleReference           String    @map("vehicle_reference") @db.Text
+  departureAt                DateTime? @map("departure_at") @db.Timestamptz(3)
+  transportDocumentReference String?   @map("transport_document_reference") @db.Text
+  declaredOriginPropertyId   String?   @map("declared_origin_property_id") @db.Uuid
+  declaredOriginParcelId     String?   @map("declared_origin_parcel_id") @db.Uuid
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision                   Int       @default(1)
+  workspace                  Workspace @relation("transport_record_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "transport_record_workspace_fk")
+  createdByUser              User?     @relation("transport_record_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "transport_record_created_by_user_fk")
+  delivery                   Delivery  @relation("transport_record_delivery_fk", fields: [workspaceId, deliveryId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "transport_record_delivery_fk")
+  driverWorker               Worker    @relation("transport_record_driver_worker_fk", fields: [workspaceId, driverWorkerId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "transport_record_driver_worker_fk")
+  declaredOriginProperty     Property? @relation("transport_record_declared_origin_property_fk", fields: [workspaceId, declaredOriginPropertyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "transport_record_declared_origin_property_fk")
+  declaredOriginParcel       Parcel?   @relation("transport_record_declared_origin_parcel_fk", fields: [workspaceId, declaredOriginPropertyId, declaredOriginParcelId], references: [workspaceId, propertyId, id], onDelete: Restrict, onUpdate: Restrict, map: "transport_record_declared_origin_parcel_fk")
+
+  @@unique([workspaceId, id], map: "transport_record_workspace_id_key")
+  @@unique([workspaceId, deliveryId], map: "transport_record_delivery_key")
+  @@index([workspaceId, declaredOriginPropertyId, declaredOriginParcelId], map: "transport_record_area_idx")
+  @@map("transport_record")
+}
+
+model OliveBatch {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String    @map("workspace_id") @db.Uuid
+  createdByUserId  String?   @map("created_by_user_id") @db.Uuid
+  deliveryId       String    @map("delivery_id") @db.Uuid
+  propertyId       String    @map("property_id") @db.Uuid
+  parcelId         String?   @map("parcel_id") @db.Uuid
+  collectionOrigin String    @map("collection_origin") @db.Text
+  knownWeightKg    Decimal?  @map("known_weight_kg") @db.Decimal(24, 10)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision         Int       @default(1)
+  workspace        Workspace @relation("olive_batch_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "olive_batch_workspace_fk")
+  createdByUser    User?     @relation("olive_batch_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "olive_batch_created_by_user_fk")
+  delivery         Delivery  @relation("olive_batch_delivery_fk", fields: [workspaceId, deliveryId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "olive_batch_delivery_fk")
+  property         Property  @relation("olive_batch_property_fk", fields: [workspaceId, propertyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "olive_batch_property_fk")
+  parcel           Parcel?   @relation("olive_batch_parcel_fk", fields: [workspaceId, propertyId, parcelId], references: [workspaceId, propertyId, id], onDelete: Restrict, onUpdate: Restrict, map: "olive_batch_parcel_fk")
+
+  @@unique([workspaceId, id], map: "olive_batch_workspace_id_key")
+  @@index([workspaceId, propertyId, parcelId], map: "olive_batch_area_idx")
+  @@index([workspaceId, deliveryId], map: "olive_batch_delivery_idx")
+  @@map("olive_batch")
+}
+
+model WeighingTicket {
+  id                      String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId             String             @map("workspace_id") @db.Uuid
+  createdByUserId         String?            @map("created_by_user_id") @db.Uuid
+  deliveryId              String             @map("delivery_id") @db.Uuid
+  assignedWeightKg        Decimal            @map("assigned_weight_kg") @db.Decimal(24, 10)
+  reportedWeights         Json?              @map("reported_weights") @db.JsonB
+  sourceMetadata          Json?              @map("source_metadata") @db.JsonB
+  sourceDate              DateTime?          @map("source_date") @db.Date
+  reportedDurationSeconds Int?               @map("reported_duration_seconds")
+  weighingStartedAt       DateTime?          @map("weighing_started_at") @db.Timestamptz(3)
+  weighingEndedAt         DateTime?          @map("weighing_ended_at") @db.Timestamptz(3)
+  excessTimeValue         Decimal?           @map("excess_time_value") @db.Decimal(24, 10)
+  excessTimeUnit          String?            @map("excess_time_unit") @db.Text
+  createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision                Int                @default(1)
+  workspace               Workspace          @relation("weighing_ticket_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "weighing_ticket_workspace_fk")
+  createdByUser           User?              @relation("weighing_ticket_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "weighing_ticket_created_by_user_fk")
+  delivery                Delivery           @relation("weighing_ticket_delivery_fk", fields: [workspaceId, deliveryId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "weighing_ticket_delivery_fk")
+  adjustments             TicketAdjustment[] @relation("ticket_adjustment_ticket_fk")
+  valuation               TicketValuation?   @relation("ticket_valuation_ticket_fk")
+  sourceAttachments       SourceAttachment[] @relation("source_attachment_ticket_fk")
+
+  @@unique([workspaceId, id], map: "weighing_ticket_workspace_id_key")
+  @@unique([workspaceId, deliveryId], map: "weighing_ticket_delivery_key")
+  @@map("weighing_ticket")
+}
+
+model TicketAdjustment {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String         @map("workspace_id") @db.Uuid
+  createdByUserId   String?        @map("created_by_user_id") @db.Uuid
+  ticketId          String         @map("ticket_id") @db.Uuid
+  adjustmentType    String         @map("adjustment_type") @db.Text
+  reportedValue     Decimal        @map("reported_value") @db.Decimal(24, 10)
+  unit              String         @db.Text
+  applicationStatus String?        @map("application_status") @db.Text
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision          Int            @default(1)
+  workspace         Workspace      @relation("ticket_adjustment_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "ticket_adjustment_workspace_fk")
+  createdByUser     User?          @relation("ticket_adjustment_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "ticket_adjustment_created_by_user_fk")
+  ticket            WeighingTicket @relation("ticket_adjustment_ticket_fk", fields: [workspaceId, ticketId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "ticket_adjustment_ticket_fk")
+
+  @@unique([workspaceId, id], map: "ticket_adjustment_workspace_id_key")
+  @@index([workspaceId, ticketId], map: "ticket_adjustment_ticket_idx")
+  @@map("ticket_adjustment")
+}
+
+model YieldAnalysis {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String             @map("workspace_id") @db.Uuid
+  createdByUserId   String?            @map("created_by_user_id") @db.Uuid
+  deliveryId        String             @map("delivery_id") @db.Uuid
+  yieldPercentage   Decimal            @map("yield_percentage") @db.Decimal(24, 10)
+  analysisDate      DateTime?          @map("analysis_date") @db.Date
+  sourceMetadata    Json?              @map("source_metadata") @db.JsonB
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision          Int                @default(1)
+  workspace         Workspace          @relation("yield_analysis_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "yield_analysis_workspace_fk")
+  createdByUser     User?              @relation("yield_analysis_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "yield_analysis_created_by_user_fk")
+  delivery          Delivery           @relation("yield_analysis_delivery_fk", fields: [workspaceId, deliveryId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "yield_analysis_delivery_fk")
+  sourceAttachments SourceAttachment[] @relation("source_attachment_analysis_fk")
+
+  @@unique([workspaceId, id], map: "yield_analysis_workspace_id_key")
+  @@unique([workspaceId, deliveryId], map: "yield_analysis_delivery_key")
+  @@map("yield_analysis")
+}
+
+model TicketValuation {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String             @map("workspace_id") @db.Uuid
+  createdByUserId   String?            @map("created_by_user_id") @db.Uuid
+  ticketId          String             @map("ticket_id") @db.Uuid
+  amount            Decimal            @db.Decimal(20, 2)
+  currency          String             @db.Text
+  valuationStatus   ValuationStatus    @map("valuation_status")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision          Int                @default(1)
+  workspace         Workspace          @relation("ticket_valuation_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "ticket_valuation_workspace_fk")
+  createdByUser     User?              @relation("ticket_valuation_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "ticket_valuation_created_by_user_fk")
+  ticket            WeighingTicket     @relation("ticket_valuation_ticket_fk", fields: [workspaceId, ticketId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "ticket_valuation_ticket_fk")
+  sourceAttachments SourceAttachment[] @relation("source_attachment_valuation_fk")
+
+  @@unique([workspaceId, id], map: "ticket_valuation_workspace_id_key")
+  @@unique([workspaceId, ticketId], map: "ticket_valuation_ticket_key")
+  @@map("ticket_valuation")
+}
+
+model Document {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String           @map("workspace_id") @db.Uuid
+  createdByUserId  String?          @map("created_by_user_id") @db.Uuid
+  workerId         String           @map("worker_id") @db.Uuid
+  title            String           @db.Text
+  documentCategory String           @map("document_category") @db.Text
+  formType         String?          @map("form_type") @db.Text
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision         Int              @default(1)
+  workspace        Workspace        @relation("document_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "document_workspace_fk")
+  createdByUser    User?            @relation("document_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "document_created_by_user_fk")
+  worker           Worker           @relation("document_worker_fk", fields: [workspaceId, workerId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "document_worker_fk")
+  currentVersion   DocumentVersion? @relation("document_version_document_fk")
+
+  @@unique([workspaceId, id], map: "document_workspace_id_key")
+  @@unique([workspaceId, workerId, id], map: "document_worker_identity_key")
+  @@map("document")
+}
+
+model DocumentVersion {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String            @map("workspace_id") @db.Uuid
+  createdByUserId  String?           @map("created_by_user_id") @db.Uuid
+  documentId       String            @map("document_id") @db.Uuid
+  workerId         String            @map("worker_id") @db.Uuid
+  versionNumber    Int               @map("version_number")
+  sourceFileId     String            @map("source_file_id") @db.Uuid
+  originKind       DocumentOrigin    @map("origin_kind")
+  templateId       String?           @map("template_id") @db.Uuid
+  templateRevision Int?              @map("template_revision")
+  inputSnapshot    Json?             @map("input_snapshot") @db.JsonB
+  isWithdrawn      Boolean           @default(false) @map("is_withdrawn")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision         Int               @default(1)
+  workspace        Workspace         @relation("document_version_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "document_version_workspace_fk")
+  createdByUser    User?             @relation("document_version_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "document_version_created_by_user_fk")
+  document         Document          @relation("document_version_document_fk", fields: [workspaceId, workerId, documentId], references: [workspaceId, workerId, id], onDelete: Restrict, onUpdate: Restrict, map: "document_version_document_fk")
+  sourceFile       StoredFile        @relation("document_version_source_file_fk", fields: [workspaceId, sourceFileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "document_version_source_file_fk")
+  template         DocumentTemplate? @relation("document_version_template_fk", fields: [workspaceId, templateId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "document_version_template_fk")
+  signatures       WorkerSignature[] @relation("worker_signature_version_fk")
+
+  @@unique([workspaceId, id], map: "document_version_workspace_id_key")
+  @@unique([workspaceId, documentId], map: "document_version_document_key")
+  @@unique([workspaceId, workerId, documentId], map: "document_version_document_worker_key")
+  @@unique([workspaceId, workerId, id], map: "document_version_worker_identity_key")
+  @@map("document_version")
+}
+
+model WorkerSignature {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String             @map("workspace_id") @db.Uuid
+  workerId          String             @map("worker_id") @db.Uuid
+  versionId         String             @map("version_id") @db.Uuid
+  initiatedByUserId String             @map("initiated_by_user_id") @db.Uuid
+  signatureFileId   String             @map("signature_file_id") @db.Uuid
+  clientSignedAt    DateTime           @map("client_signed_at") @db.Timestamptz(3)
+  captureTimezone   String             @map("capture_timezone") @db.Text
+  serverAcceptedAt  DateTime           @map("server_accepted_at") @db.Timestamptz(3)
+  formResponse      String?            @map("form_response") @db.Text
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision          Int                @default(1)
+  workspace         Workspace          @relation("worker_signature_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "worker_signature_workspace_fk")
+  version           DocumentVersion    @relation("worker_signature_version_fk", fields: [workspaceId, workerId, versionId], references: [workspaceId, workerId, id], onDelete: Restrict, onUpdate: Restrict, map: "worker_signature_version_fk")
+  initiatedByUser   User               @relation("worker_signature_initiated_by_user_fk", fields: [initiatedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "worker_signature_initiated_by_user_fk")
+  signatureFile     StoredFile         @relation("worker_signature_signature_file_fk", fields: [workspaceId, signatureFileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "worker_signature_signature_file_fk")
+  rendition         DocumentRendition? @relation("document_rendition_signature_fk")
+
+  @@unique([workspaceId, id], map: "worker_signature_workspace_id_key")
+  @@unique([workspaceId, workerId, versionId], map: "worker_signature_worker_version_key")
+  @@map("worker_signature")
+}
+
+model StoredFile {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId        String              @map("workspace_id") @db.Uuid
+  createdByUserId    String?             @map("created_by_user_id") @db.Uuid
+  storageKey         String              @map("storage_key") @db.Text
+  originalFilename   String              @map("original_filename") @db.Text
+  mediaType          String              @map("media_type") @db.Text
+  byteSize           Int                 @map("byte_size")
+  contentHash        String?             @map("content_hash") @db.Text
+  availableAt        DateTime?           @map("available_at") @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision           Int                 @default(1)
+  workspace          Workspace           @relation("stored_file_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "stored_file_workspace_fk")
+  createdByUser      User?               @relation("stored_file_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "stored_file_created_by_user_fk")
+  documentVersions   DocumentVersion[]   @relation("document_version_source_file_fk")
+  workerSignatures   WorkerSignature[]   @relation("worker_signature_signature_file_fk")
+  sourceAttachments  SourceAttachment[]  @relation("source_attachment_stored_file_fk")
+  documentTemplates  DocumentTemplate[]  @relation("document_template_template_file_fk")
+  documentRenditions DocumentRendition[] @relation("document_rendition_stored_file_fk")
+
+  @@unique([workspaceId, id], map: "stored_file_workspace_id_key")
+  @@unique([storageKey], map: "stored_file_storage_key_key")
+  @@map("stored_file")
+}
+
+model SourceAttachment {
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String           @map("workspace_id") @db.Uuid
+  createdByUserId String?          @map("created_by_user_id") @db.Uuid
+  storedFileId    String           @map("stored_file_id") @db.Uuid
+  ticketId        String?          @map("ticket_id") @db.Uuid
+  analysisId      String?          @map("analysis_id") @db.Uuid
+  valuationId     String?          @map("valuation_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision        Int              @default(1)
+  workspace       Workspace        @relation("source_attachment_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "source_attachment_workspace_fk")
+  createdByUser   User?            @relation("source_attachment_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "source_attachment_created_by_user_fk")
+  storedFile      StoredFile       @relation("source_attachment_stored_file_fk", fields: [workspaceId, storedFileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "source_attachment_stored_file_fk")
+  ticket          WeighingTicket?  @relation("source_attachment_ticket_fk", fields: [workspaceId, ticketId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "source_attachment_ticket_fk")
+  analysis        YieldAnalysis?   @relation("source_attachment_analysis_fk", fields: [workspaceId, analysisId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "source_attachment_analysis_fk")
+  valuation       TicketValuation? @relation("source_attachment_valuation_fk", fields: [workspaceId, valuationId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "source_attachment_valuation_fk")
+
+  @@unique([workspaceId, id], map: "source_attachment_workspace_id_key")
+  @@index([workspaceId, ticketId], map: "source_attachment_ticket_idx")
+  @@index([workspaceId, analysisId], map: "source_attachment_analysis_idx")
+  @@index([workspaceId, valuationId], map: "source_attachment_valuation_idx")
+  @@map("source_attachment")
+}
+
+model DocumentTemplate {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String            @map("workspace_id") @db.Uuid
+  createdByUserId  String?           @map("created_by_user_id") @db.Uuid
+  name             String            @db.Text
+  documentCategory String            @map("document_category") @db.Text
+  templateFileId   String            @map("template_file_id") @db.Uuid
+  fieldSchema      Json              @map("field_schema") @db.JsonB
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision         Int               @default(1)
+  workspace        Workspace         @relation("document_template_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "document_template_workspace_fk")
+  createdByUser    User?             @relation("document_template_created_by_user_fk", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "document_template_created_by_user_fk")
+  templateFile     StoredFile        @relation("document_template_template_file_fk", fields: [workspaceId, templateFileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "document_template_template_file_fk")
+  versions         DocumentVersion[] @relation("document_version_template_fk")
+
+  @@unique([workspaceId, id], map: "document_template_workspace_id_key")
+  @@map("document_template")
+}
+
+model DocumentRendition {
+  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId  String          @map("workspace_id") @db.Uuid
+  versionId    String          @map("version_id") @db.Uuid
+  workerId     String          @map("worker_id") @db.Uuid
+  storedFileId String          @map("stored_file_id") @db.Uuid
+  generatedAt  DateTime        @map("generated_at") @db.Timestamptz(3)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision     Int             @default(1)
+  workspace    Workspace       @relation("document_rendition_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "document_rendition_workspace_fk")
+  signature    WorkerSignature @relation("document_rendition_signature_fk", fields: [workspaceId, workerId, versionId], references: [workspaceId, workerId, versionId], onDelete: Restrict, onUpdate: Restrict, map: "document_rendition_signature_fk")
+  storedFile   StoredFile      @relation("document_rendition_stored_file_fk", fields: [workspaceId, storedFileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "document_rendition_stored_file_fk")
+
+  @@unique([workspaceId, id], map: "document_rendition_workspace_id_key")
+  @@unique([workspaceId, workerId, versionId], map: "document_rendition_worker_version_key")
+  @@map("document_rendition")
+}
