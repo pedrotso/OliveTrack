@@ -24,6 +24,9 @@ workbox-*.js
 *.pem
 *.key
 
+# Local private file storage (backend FILE_STORAGE_DIR)
+.storage/
+
 # Local database
 *.db
 *.db-journal

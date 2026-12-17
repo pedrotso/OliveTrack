@@ -1,0 +1,187 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { INestApplication } from "@nestjs/common";
+import { Test } from "@nestjs/testing";
+import type { NextFunction, Response } from "express";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FILE_STORE } from "./file-store";
+import { FileIntakeService } from "./file-intake.service";
+import { FileRetrievalService } from "./file-retrieval.service";
+import { MAX_UPLOAD_BYTES } from "./file-validation";
+import { FilesController, type ScopedRequest } from "./files.controller";
+import { InMemoryStoredFileRepository } from "./in-memory-stored-file.repository";
+import { LocalFileStore } from "./local-file-store";
+import { STORED_FILE_REPOSITORY } from "./stored-file.repository";
+
+const workspaceId = randomUUID();
+const otherWorkspaceId = randomUUID();
+const userId = randomUUID();
+let root: string;
+let store: LocalFileStore;
+let repository: InMemoryStoredFileRepository;
+let app: INestApplication;
+let baseUrl: string;
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), "olivetrack-files-"));
+  store = new LocalFileStore(root);
+  repository = new InMemoryStoredFileRepository();
+  const moduleRef = await Test.createTestingModule({
+    controllers: [FilesController],
+    providers: [
+      { provide: FILE_STORE, useValue: store },
+      { provide: STORED_FILE_REPOSITORY, useValue: repository },
+      FileIntakeService,
+      FileRetrievalService,
+    ],
+  }).compile();
+
+  app = moduleRef.createNestApplication({ logger: false });
+  // Test stand-in for the P4.1 access guard: it sets the scope only when the test asks for it.
+  app.use((req: ScopedRequest, _res: Response, next: NextFunction) => {
+    const scope = req.headers["x-test-scope"];
+    if (scope === "granted") req.accessScope = { workspaceId, userId };
+    if (scope === "other-workspace") req.accessScope = { workspaceId: otherWorkspaceId, userId: randomUUID() };
+    next();
+  });
+  app.setGlobalPrefix("api");
+  await app.listen(0, "127.0.0.1");
+  baseUrl = await app.getUrl();
+});
+
+afterAll(async () => {
+  await app?.close();
+  await rm(root, { recursive: true, force: true });
+});
+
+const pdf = (size: number) => {
+  const content = Buffer.alloc(size, 0x20);
+  Buffer.from("%PDF-1.7\n").copy(content);
+  return content;
+};
+
+const upload = (content: Buffer, filename: string, scope = "granted") => {
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(content)], { type: "application/pdf" }), filename);
+  return fetch(new URL("/api/files", baseUrl), { method: "POST", body: form, headers: { "x-test-scope": scope } });
+};
+
+const download = (id: string, scope = "granted") =>
+  fetch(new URL(`/api/files/${id}`, baseUrl), { headers: { "x-test-scope": scope } });
+
+const uploadOk = async (content: Buffer, filename: string) => {
+  const response = await upload(content, filename);
+  expect(response.status).toBe(201);
+  return (await response.json()) as { storedFileId: string };
+};
+
+describe("POST /api/files", () => {
+  it("stores a valid PDF, records its metadata as available and hides the storage key", async () => {
+    const content = pdf(2048);
+    const response = await upload(content, "C:\\fakepath\\contrato.pdf");
+    expect(response.status).toBe(201);
+
+    const body = (await response.json()) as { storedFileId: string };
+    expect(body).toEqual({
+      storedFileId: expect.any(String),
+      originalFilename: "contrato.pdf",
+      mediaType: "application/pdf",
+      byteSize: 2048,
+      contentHash: createHash("sha256").update(content).digest("hex"),
+    });
+    expect(body).not.toHaveProperty("storageKey");
+
+    const record = await repository.findById(workspaceId, body.storedFileId);
+    expect(record).toMatchObject({
+      workspaceId,
+      createdByUserId: userId,
+      storageKey: `ws/${workspaceId}/${body.storedFileId}`,
+      storageStatus: "available",
+    });
+    expect(await store.read(record!.storageKey)).toEqual(content);
+  });
+
+  it("accepts a file of exactly 10,000,000 bytes", async () => {
+    const response = await upload(pdf(MAX_UPLOAD_BYTES), "limite.pdf");
+    expect(response.status).toBe(201);
+  });
+
+  it("rejects 10,000,001 bytes with 413", async () => {
+    const response = await upload(pdf(MAX_UPLOAD_BYTES + 1), "grande.pdf");
+    expect(response.status).toBe(413);
+  });
+
+  it("rejects an unsupported format with 415, whatever the extension and declared type", async () => {
+    const response = await upload(Buffer.from("MZ\x90\x00 not a pdf", "latin1"), "talao.pdf");
+    expect(response.status).toBe(415);
+  });
+
+  it("rejects an empty file with 400", async () => {
+    const response = await upload(Buffer.alloc(0), "vazio.pdf");
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects a request without the file field with 400", async () => {
+    const response = await fetch(new URL("/api/files", baseUrl), {
+      method: "POST",
+      body: new FormData(),
+      headers: { "x-test-scope": "granted" },
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects a request without an authorised scope with 401", async () => {
+    const response = await upload(pdf(100), "contrato.pdf", "none");
+    expect(response.status).toBe(401);
+  });
+});
+
+describe("GET /api/files/:id", () => {
+  it("returns the stored bytes as a private attachment", async () => {
+    const content = pdf(512);
+    const { storedFileId } = await uploadOk(content, "seguro Ana Nuñez.pdf");
+
+    const response = await download(storedFileId);
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(content);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(response.headers.get("content-length")).toBe("512");
+    expect(response.headers.get("content-disposition")).toBe(
+      `attachment; filename="seguro Ana Nu_ez.pdf"; filename*=UTF-8''seguro%20Ana%20Nu%C3%B1ez.pdf`,
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("answers 404 for a file of another workspace, exactly like a missing file", async () => {
+    const { storedFileId } = await uploadOk(pdf(100), "contrato.pdf");
+    const otherWorkspace = await download(storedFileId, "other-workspace");
+    const missing = await download(randomUUID());
+    expect(otherWorkspace.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(await otherWorkspace.json()).toEqual(await missing.json());
+  });
+
+  it("answers 404 for a file that is not available", async () => {
+    const { storedFileId } = await uploadOk(pdf(100), "contrato.pdf");
+    await repository.updateStatus(workspaceId, storedFileId, "deletion_pending");
+    expect((await download(storedFileId)).status).toBe(404);
+  });
+
+  it("answers 404 when the record exists but the object is gone", async () => {
+    const { storedFileId } = await uploadOk(pdf(100), "contrato.pdf");
+    await store.delete(`ws/${workspaceId}/${storedFileId}`);
+    expect((await download(storedFileId)).status).toBe(404);
+  });
+
+  it("rejects an id that is not a UUID with 400", async () => {
+    expect((await download("not-a-uuid")).status).toBe(400);
+  });
+
+  it("rejects a request without an authorised scope with 401", async () => {
+    const { storedFileId } = await uploadOk(pdf(100), "contrato.pdf");
+    expect((await download(storedFileId, "none")).status).toBe(401);
+  });
+});

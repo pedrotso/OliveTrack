@@ -6,6 +6,7 @@ The NestJS API runs with the `/api` prefix. The application module registers Pri
 | --- | --- |
 | `src/health/` | API liveness at `GET /api/health`. |
 | `src/prisma/` | Shared Prisma client and connection lifecycle. |
+| `src/storage/` | Private file storage: server-side format and size validation, opaque keys, `POST /api/files` and `GET /api/files/:id`. |
 | `src/modules/auth/` and `src/modules/workspace/` | Account access and workspace scope. |
 | `src/modules/property/` and `src/modules/campaign/` | Properties, parcels and campaign lifecycle. |
 | `src/modules/worker/`, `src/modules/planning/` and `src/modules/attendance/` | Worker profiles, plans, attendance and actual work. |
@@ -13,6 +14,27 @@ The NestJS API runs with the `/api` prefix. The application module registers Pri
 | `src/modules/document/` | Worker documents and signing. |
 | `src/modules/indicator/` | Campaign indicators. |
 | `src/modules/sync/` | Synchronisation of offline operations. |
+
+## Private file storage
+
+`src/storage/` keeps uploaded files private behind the API (P4.3). Every file is validated on the server before it is stored:
+
+- PDF, JPG/JPEG and PNG only, detected from the file content rather than the extension or declared type.
+- At most 10,000,000 bytes per file (BR-044). Larger uploads receive `413`, unsupported formats `415`.
+- Each accepted file gets a SHA-256 `contentHash` (SEC-08) and a new UUID.
+
+Objects use the opaque key `ws/<workspace_id>/<stored_file_id>`. Keys never contain filenames, worker names or identification numbers; the original filename is metadata only. Stored objects are never overwritten, and access always goes through the business record and its grant, never through the key alone.
+
+| Variable | Local example | Purpose |
+| --- | --- | --- |
+| `FILE_STORAGE_DRIVER` | `local` | Storage implementation. `local` writes to disk; an S3-compatible driver follows the hosting decision (Q-ARCH-02). |
+| `FILE_STORAGE_DIR` | `.storage` | Folder for local files, relative to the backend folder. Git ignores `.storage/`. |
+
+`POST /api/files` takes one multipart field named `file`. The service records the metadata as `uploading`, stores the object, and marks the record `available` only after the complete object is confirmed. If storing fails, the record becomes `deletion_pending` and the partial object is removed.
+
+`GET /api/files/:id` serves an available file of the caller's workspace as a private attachment (`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`). Files of another workspace answer `404`, like missing files. Both endpoints read the workspace from the access scope that the account and access guard (P4.1) places on the request, so they answer `401` until that guard is in place.
+
+Metadata goes through the `StoredFileRepository` contract. Until the `stored_file` table and its Prisma repository exist (P3.2), the application uses a placeholder that answers `503`; the tests use an in-memory repository.
 
 ## Adding feature behaviour
 
