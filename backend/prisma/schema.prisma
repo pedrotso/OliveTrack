@@ -138,6 +138,9 @@ model User {
   createdStoredFiles           StoredFile[]           @relation("stored_file_created_by_user_fk")
   createdSourceAttachments     SourceAttachment[]     @relation("source_attachment_created_by_user_fk")
   createdDocumentTemplates     DocumentTemplate[]     @relation("document_template_created_by_user_fk")
+  credential                   UserCredential?        @relation("user_credential_user_fk")
+  authSessions                 AuthSession[]          @relation("auth_session_user_fk")
+  authChallenges               AuthChallenge[]        @relation("auth_challenge_user_fk")
 
   @@unique([normalisedEmail], map: "app_user_normalised_email_key")
   @@map("app_user")
@@ -209,21 +212,22 @@ model WorkspaceMembership {
 }
 
 model ManagerInvitation {
-  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  workspaceId          String               @map("workspace_id") @db.Uuid
-  recipientEmail       String               @map("recipient_email") @db.Text
-  invitedByUserId      String               @map("invited_by_user_id") @db.Uuid
-  acceptedMembershipId String?              @map("accepted_membership_id") @db.Uuid
-  expiresAt            DateTime             @map("expires_at") @db.Timestamptz(3)
-  acceptedAt           DateTime?            @map("accepted_at") @db.Timestamptz(3)
-  initialGrants        Json                 @map("initial_grants") @db.JsonB
-  invitationStatus     InvitationStatus     @default(pending) @map("invitation_status")
-  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  revision             Int                  @default(1)
-  workspace            Workspace            @relation("manager_invitation_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "manager_invitation_workspace_fk")
-  invitedByMembership  WorkspaceMembership  @relation("manager_invitation_invited_by_membership_fk", fields: [workspaceId, invitedByUserId], references: [workspaceId, userId], onDelete: Restrict, onUpdate: Restrict, map: "manager_invitation_invited_by_membership_fk")
-  acceptedMembership   WorkspaceMembership? @relation("manager_invitation_accepted_membership_fk", fields: [workspaceId, acceptedMembershipId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "manager_invitation_accepted_membership_fk")
+  id                   String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId          String                  @map("workspace_id") @db.Uuid
+  recipientEmail       String                  @map("recipient_email") @db.Text
+  invitedByUserId      String                  @map("invited_by_user_id") @db.Uuid
+  acceptedMembershipId String?                 @map("accepted_membership_id") @db.Uuid
+  expiresAt            DateTime                @map("expires_at") @db.Timestamptz(3)
+  acceptedAt           DateTime?               @map("accepted_at") @db.Timestamptz(3)
+  initialGrants        Json                    @map("initial_grants") @db.JsonB
+  invitationStatus     InvitationStatus        @default(pending) @map("invitation_status")
+  createdAt            DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revision             Int                     @default(1)
+  workspace            Workspace               @relation("manager_invitation_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "manager_invitation_workspace_fk")
+  invitedByMembership  WorkspaceMembership     @relation("manager_invitation_invited_by_membership_fk", fields: [workspaceId, invitedByUserId], references: [workspaceId, userId], onDelete: Restrict, onUpdate: Restrict, map: "manager_invitation_invited_by_membership_fk")
+  acceptedMembership   WorkspaceMembership?    @relation("manager_invitation_accepted_membership_fk", fields: [workspaceId, acceptedMembershipId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "manager_invitation_accepted_membership_fk")
+  token                ManagerInvitationToken? @relation("manager_invitation_token_fk")
 
   @@unique([workspaceId, id], map: "manager_invitation_workspace_id_key")
   @@index([workspaceId, recipientEmail], map: "manager_invitation_recipient_idx")
@@ -917,4 +921,70 @@ model DocumentRendition {
   @@unique([workspaceId, id], map: "document_rendition_workspace_id_key")
   @@unique([workspaceId, workerId, versionId], map: "document_rendition_worker_version_key")
   @@map("document_rendition")
+}
+
+
+// =========================================================
+// P4.1 Technical Auth Tables (separate from 33 domain tables)
+// =========================================================
+
+enum AuthChallengePurpose {
+  email_verification
+  password_reset
+
+  @@map("auth_challenge_purpose")
+}
+
+model UserCredential {
+  userId            String   @id @map("user_id") @db.Uuid
+  passwordHash      String   @map("password_hash") @db.Text // e.g. scrypt$N$r$p$salt$hash
+  passwordUpdatedAt DateTime @default(now()) @map("password_updated_at") @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user              User     @relation("user_credential_user_fk", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "user_credential_user_fk")
+
+  @@map("user_credential")
+}
+
+model AuthSession {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  tokenHash        String    @unique(map: "auth_session_token_hash_key") @map("token_hash") @db.Text
+  deviceLabel      String?   @map("device_label") @db.Text
+  lastValidatedAt  DateTime  @default(now()) @map("last_validated_at") @db.Timestamptz(3)
+  offlineExpiresAt DateTime  @map("offline_expires_at") @db.Timestamptz(3) // BR-002
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user             User      @relation("auth_session_user_fk", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "auth_session_user_fk")
+
+  @@index([userId], map: "auth_session_user_idx")
+  @@map("auth_session")
+}
+
+model AuthChallenge {
+  id         String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String               @map("user_id") @db.Uuid
+  purpose    AuthChallengePurpose
+  tokenHash  String               @unique(map: "auth_challenge_token_hash_key") @map("token_hash") @db.Text
+  expiresAt  DateTime             @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime?            @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  user       User                 @relation("auth_challenge_user_fk", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "auth_challenge_user_fk")
+
+  @@index([userId, purpose], map: "auth_challenge_user_purpose_idx")
+  @@map("auth_challenge")
+}
+
+model ManagerInvitationToken {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId  String            @map("workspace_id") @db.Uuid
+  invitationId String            @map("invitation_id") @db.Uuid
+  tokenHash    String            @unique(map: "manager_invitation_token_hash_key") @map("token_hash") @db.Text
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  invitation   ManagerInvitation @relation("manager_invitation_token_fk", fields: [workspaceId, invitationId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "manager_invitation_token_fk")
+
+  @@unique([workspaceId, invitationId], map: "manager_invitation_token_invitation_key")
+  @@map("manager_invitation_token")
 }
