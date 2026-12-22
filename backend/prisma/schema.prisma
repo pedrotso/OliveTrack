@@ -98,6 +98,46 @@ enum DocumentOrigin {
   @@map("document_origin")
 }
 
+enum SyncOutcomeStatus {
+  accepted
+  rejected
+  conflict
+
+  @@map("sync_outcome_status")
+}
+
+enum SyncChangeKind {
+  upsert
+  delete
+
+  @@map("sync_change_kind")
+}
+
+enum SyncRecoveryStatus {
+  pending
+  accepted
+  rejected
+  expired
+
+  @@map("sync_recovery_status")
+}
+
+enum SecurityEventSeverity {
+  info
+  warning
+  critical
+
+  @@map("security_event_severity")
+}
+
+enum AuthChallengePurpose {
+  email_verification
+  password_reset
+  owner_activation
+
+  @@map("auth_challenge_purpose")
+}
+
 model User {
   id                           String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                         String                 @db.Text
@@ -137,7 +177,12 @@ model User {
   initiatedSignatures          WorkerSignature[]      @relation("worker_signature_initiated_by_user_fk")
   createdStoredFiles           StoredFile[]           @relation("stored_file_created_by_user_fk")
   createdSourceAttachments     SourceAttachment[]     @relation("source_attachment_created_by_user_fk")
-  createdDocumentTemplates     DocumentTemplate[]     @relation("document_template_created_by_user_fk")
+  createdDocumentTemplates     DocumentTemplate[]         @relation("document_template_created_by_user_fk")
+  syncOperationOutcomes        SyncOperationOutcome[]     @relation("sync_operation_outcome_origin_user_fk")
+  originSyncRecoveries         SyncOwnerReviewRecovery[]  @relation("sync_owner_review_recovery_origin_user_fk")
+  reviewedSyncRecoveries       SyncOwnerReviewRecovery[]  @relation("sync_owner_review_recovery_reviewer_user_fk")
+  securityEvents               SecurityEvent[]            @relation("security_event_actor_user_fk")
+  authActivationChallenges     AuthActivationChallenge[]  @relation("auth_activation_challenge_user_fk")
 
   @@unique([normalisedEmail], map: "app_user_normalised_email_key")
   @@map("app_user")
@@ -181,7 +226,13 @@ model Workspace {
   storedFiles           StoredFile[]           @relation("stored_file_workspace_fk")
   sourceAttachments     SourceAttachment[]     @relation("source_attachment_workspace_fk")
   documentTemplates     DocumentTemplate[]     @relation("document_template_workspace_fk")
-  documentRenditions    DocumentRendition[]    @relation("document_rendition_workspace_fk")
+  documentRenditions           DocumentRendition[]            @relation("document_rendition_workspace_fk")
+  syncOperationOutcomes        SyncOperationOutcome[]         @relation("sync_operation_outcome_workspace_fk")
+  syncChangeFeedEntries        SyncChangeFeed[]               @relation("sync_change_feed_workspace_fk")
+  syncClientCursors            SyncClientCursor[]             @relation("sync_client_cursor_workspace_fk")
+  syncOwnerReviewRecoveries    SyncOwnerReviewRecovery[]      @relation("sync_owner_review_recovery_workspace_fk")
+  securityEvents               SecurityEvent[]                @relation("security_event_workspace_fk")
+  campaignExecutionReservations CampaignExecutionReservation[] @relation("campaign_execution_reservation_workspace_fk")
 
   @@map("workspace")
 }
@@ -202,6 +253,7 @@ model WorkspaceMembership {
   acceptedInvitations ManagerInvitation[]  @relation("manager_invitation_accepted_membership_fk")
   accessGrants        AccessGrant[]        @relation("access_grant_membership_fk")
   workerAvailability  WorkerAvailability[] @relation("worker_availability_membership_fk")
+  syncClientCursors   SyncClientCursor[]   @relation("sync_client_cursor_membership_fk")
 
   @@unique([workspaceId, id], map: "workspace_membership_workspace_id_key")
   @@unique([workspaceId, userId], map: "workspace_membership_workspace_user_key")
@@ -288,7 +340,8 @@ model Property {
   plannedAssignments    PlannedAssignment[]    @relation("planned_assignment_property_fk")
   actualWorkAssignments ActualWorkAssignment[] @relation("actual_work_assignment_property_fk")
   transportRecords      TransportRecord[]      @relation("transport_record_declared_origin_property_fk")
-  oliveBatchs           OliveBatch[]           @relation("olive_batch_property_fk")
+  oliveBatchs           OliveBatch[]                   @relation("olive_batch_property_fk")
+  executionReservations CampaignExecutionReservation[] @relation("campaign_execution_reservation_property_fk")
 
   @@unique([workspaceId, id], map: "property_workspace_id_key")
   @@map("property")
@@ -313,7 +366,8 @@ model Parcel {
   plannedAssignments    PlannedAssignment[]    @relation("planned_assignment_parcel_fk")
   actualWorkAssignments ActualWorkAssignment[] @relation("actual_work_assignment_parcel_fk")
   transportRecords      TransportRecord[]      @relation("transport_record_declared_origin_parcel_fk")
-  oliveBatchs           OliveBatch[]           @relation("olive_batch_parcel_fk")
+  oliveBatchs           OliveBatch[]                   @relation("olive_batch_parcel_fk")
+  executionReservations CampaignExecutionReservation[] @relation("campaign_execution_reservation_parcel_fk")
 
   @@unique([workspaceId, id], map: "parcel_workspace_id_key")
   @@unique([workspaceId, propertyId, id], map: "parcel_property_identity_key")
@@ -338,7 +392,8 @@ model HarvestCampaign {
   coverage          CampaignCoverage[]     @relation("campaign_coverage_campaign_fk")
   workPlans         WorkPlan[]             @relation("work_plan_campaign_fk")
   actualAssignments ActualWorkAssignment[] @relation("actual_work_assignment_campaign_fk")
-  deliveries        Delivery[]             @relation("delivery_campaign_fk")
+  deliveries            Delivery[]                     @relation("delivery_campaign_fk")
+  executionReservations CampaignExecutionReservation[] @relation("campaign_execution_reservation_campaign_fk")
 
   @@unique([workspaceId, id], map: "harvest_campaign_workspace_id_key")
   @@index([workspaceId, plannedStartDate], map: "harvest_campaign_start_idx")
@@ -581,7 +636,7 @@ model WorkBreak {
   @@map("work_break")
 }
 
-// Logical models below are materialized by P3.2.
+// Deliveries, documents, files, and technical integrity tables materialized by P3.2.
 model Delivery {
   id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workspaceId        String           @map("workspace_id") @db.Uuid
@@ -666,7 +721,7 @@ model WeighingTicket {
   workspaceId             String             @map("workspace_id") @db.Uuid
   createdByUserId         String?            @map("created_by_user_id") @db.Uuid
   deliveryId              String             @map("delivery_id") @db.Uuid
-  assignedWeightKg        Decimal            @map("assigned_weight_kg") @db.Decimal(24, 10)
+  assignedWeightKg        Decimal?           @map("assigned_weight_kg") @db.Decimal(24, 10)
   reportedWeights         Json?              @map("reported_weights") @db.JsonB
   sourceMetadata          Json?              @map("source_metadata") @db.JsonB
   sourceDate              DateTime?          @map("source_date") @db.Date
@@ -874,6 +929,7 @@ model SourceAttachment {
   valuation       TicketValuation? @relation("source_attachment_valuation_fk", fields: [workspaceId, valuationId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "source_attachment_valuation_fk")
 
   @@unique([workspaceId, id], map: "source_attachment_workspace_id_key")
+  @@unique([workspaceId, storedFileId], map: "source_attachment_stored_file_key")
   @@index([workspaceId, ticketId], map: "source_attachment_ticket_idx")
   @@index([workspaceId, analysisId], map: "source_attachment_analysis_idx")
   @@index([workspaceId, valuationId], map: "source_attachment_valuation_idx")
@@ -917,4 +973,155 @@ model DocumentRendition {
   @@unique([workspaceId, id], map: "document_rendition_workspace_id_key")
   @@unique([workspaceId, workerId, versionId], map: "document_rendition_worker_version_key")
   @@map("document_rendition")
+}
+
+// Technical persistence tables (separate from the 33 domain entities).
+model SyncOperationOutcome {
+  id                 String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId        String            @map("workspace_id") @db.Uuid
+  operationId        String            @map("operation_id") @db.Uuid
+  originUserId       String            @map("origin_user_id") @db.Uuid
+  entityType         String            @map("entity_type") @db.Text
+  entityId           String            @map("entity_id") @db.Uuid
+  operationKind      String            @map("operation_kind") @db.Text
+  requestFingerprint String            @map("request_fingerprint") @db.Text
+  clientVersion      String            @map("client_version") @db.Text
+  payloadVersion     String            @map("payload_version") @db.Text
+  outcomeStatus      SyncOutcomeStatus @map("outcome_status")
+  resultRevision     Int?              @map("result_revision")
+  errorCode          String?           @map("error_code") @db.Text
+  processedAt        DateTime          @default(now()) @map("processed_at") @db.Timestamptz(3)
+  expiresAt          DateTime          @map("expires_at") @db.Timestamptz(3)
+  workspace          Workspace         @relation("sync_operation_outcome_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "sync_operation_outcome_workspace_fk")
+  originUser         User              @relation("sync_operation_outcome_origin_user_fk", fields: [originUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "sync_operation_outcome_origin_user_fk")
+
+  @@unique([workspaceId, operationId], map: "sync_operation_outcome_workspace_operation_key")
+  @@index([expiresAt], map: "sync_operation_outcome_expires_idx")
+  @@map("sync_operation_outcome")
+}
+
+model SyncChangeFeed {
+  cursorSeq      BigInt         @id @default(autoincrement()) @map("cursor_seq")
+  workspaceId    String         @map("workspace_id") @db.Uuid
+  entityType     String         @map("entity_type") @db.Text
+  entityId       String         @map("entity_id") @db.Uuid
+  changeKind     SyncChangeKind @map("change_kind")
+  entityRevision Int            @map("entity_revision")
+  propertyId     String?        @map("property_id") @db.Uuid
+  occurredAt     DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  expiresAt      DateTime       @map("expires_at") @db.Timestamptz(3)
+  workspace      Workspace      @relation("sync_change_feed_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "sync_change_feed_workspace_fk")
+
+  @@index([workspaceId, cursorSeq], map: "sync_change_feed_workspace_cursor_idx")
+  @@index([expiresAt], map: "sync_change_feed_expires_idx")
+  @@map("sync_change_feed")
+}
+
+model SyncFeedRetentionState {
+  id                   Int       @id @default(1) @db.SmallInt
+  minRetainedCursorSeq BigInt    @default(0) @map("min_retained_cursor_seq")
+  lastCleanupAt        DateTime? @map("last_cleanup_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("sync_feed_retention_state")
+}
+
+model SyncClientCursor {
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId   String              @map("workspace_id") @db.Uuid
+  membershipId  String              @map("membership_id") @db.Uuid
+  deviceId      String              @map("device_id") @db.Text
+  lastCursorSeq BigInt              @default(0) @map("last_cursor_seq")
+  lastSyncedAt  DateTime            @default(now()) @map("last_synced_at") @db.Timestamptz(3)
+  updatedAt     DateTime            @default(now()) @map("updated_at") @db.Timestamptz(3)
+  workspace     Workspace           @relation("sync_client_cursor_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "sync_client_cursor_workspace_fk")
+  membership    WorkspaceMembership @relation("sync_client_cursor_membership_fk", fields: [workspaceId, membershipId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "sync_client_cursor_membership_fk")
+
+  @@unique([workspaceId, membershipId, deviceId], map: "sync_client_cursor_scope_key")
+  @@map("sync_client_cursor")
+}
+
+model SyncPayloadCompatibility {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  payloadVersion String    @map("payload_version") @db.Text
+  clientVersion  String    @map("client_version") @db.Text
+  isCurrent      Boolean   @default(false) @map("is_current")
+  releasedAt     DateTime  @default(now()) @map("released_at") @db.Timestamptz(3)
+  deprecatedAt   DateTime? @map("deprecated_at") @db.Timestamptz(3)
+  supportedUntil DateTime? @map("supported_until") @db.Timestamptz(3)
+  retiredAt      DateTime? @map("retired_at") @db.Timestamptz(3)
+
+  @@unique([payloadVersion, clientVersion], map: "sync_payload_compatibility_version_key")
+  @@map("sync_payload_compatibility")
+}
+
+model SyncOwnerReviewRecovery {
+  id              String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String             @map("workspace_id") @db.Uuid
+  operationId     String             @map("operation_id") @db.Uuid
+  originUserId    String             @map("origin_user_id") @db.Uuid
+  reviewerUserId  String?            @map("reviewer_user_id") @db.Uuid
+  entityType      String             @map("entity_type") @db.Text
+  entityId        String             @map("entity_id") @db.Uuid
+  proposalPayload Json               @map("proposal_payload") @db.JsonB
+  reviewStatus    SyncRecoveryStatus @default(pending) @map("review_status")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  reviewedAt      DateTime?          @map("reviewed_at") @db.Timestamptz(3)
+  expiresAt       DateTime           @map("expires_at") @db.Timestamptz(3)
+  workspace       Workspace          @relation("sync_owner_review_recovery_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "sync_owner_review_recovery_workspace_fk")
+  originUser      User               @relation("sync_owner_review_recovery_origin_user_fk", fields: [originUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "sync_owner_review_recovery_origin_user_fk")
+  reviewerUser    User?              @relation("sync_owner_review_recovery_reviewer_user_fk", fields: [reviewerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "sync_owner_review_recovery_reviewer_user_fk")
+
+  @@unique([workspaceId, operationId], map: "sync_owner_review_recovery_workspace_operation_key")
+  @@index([workspaceId, reviewStatus], map: "sync_owner_review_recovery_status_idx")
+  @@map("sync_owner_review_recovery")
+}
+
+model SecurityEvent {
+  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String?               @map("workspace_id") @db.Uuid
+  actorUserId String?               @map("actor_user_id") @db.Uuid
+  eventCode   String                @map("event_code") @db.Text
+  severity    SecurityEventSeverity
+  metadata    Json?                 @db.JsonB
+  occurredAt  DateTime              @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  expiresAt   DateTime              @map("expires_at") @db.Timestamptz(3)
+  workspace   Workspace?            @relation("security_event_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "security_event_workspace_fk")
+  actorUser   User?                 @relation("security_event_actor_user_fk", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "security_event_actor_user_fk")
+
+  @@index([expiresAt], map: "security_event_expires_idx")
+  @@index([workspaceId, occurredAt], map: "security_event_workspace_occurred_idx")
+  @@map("security_event")
+}
+
+model AuthActivationChallenge {
+  id         String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String               @map("user_id") @db.Uuid
+  purpose    AuthChallengePurpose
+  tokenHash  String               @map("token_hash") @db.Text
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime             @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime?            @map("consumed_at") @db.Timestamptz(3)
+  user       User                 @relation("auth_activation_challenge_user_fk", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "auth_activation_challenge_user_fk")
+
+  @@unique([tokenHash], map: "auth_activation_challenge_token_hash_key")
+  @@index([expiresAt], map: "auth_activation_challenge_expires_idx")
+  @@map("auth_activation_challenge")
+}
+
+model CampaignExecutionReservation {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String          @map("workspace_id") @db.Uuid
+  campaignId  String          @map("campaign_id") @db.Uuid
+  propertyId  String          @map("property_id") @db.Uuid
+  parcelId    String?         @map("parcel_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  workspace   Workspace       @relation("campaign_execution_reservation_workspace_fk", fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "campaign_execution_reservation_workspace_fk")
+  campaign    HarvestCampaign @relation("campaign_execution_reservation_campaign_fk", fields: [workspaceId, campaignId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "campaign_execution_reservation_campaign_fk")
+  property    Property        @relation("campaign_execution_reservation_property_fk", fields: [workspaceId, propertyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict, map: "campaign_execution_reservation_property_fk")
+  parcel      Parcel?         @relation("campaign_execution_reservation_parcel_fk", fields: [workspaceId, propertyId, parcelId], references: [workspaceId, propertyId, id], onDelete: Restrict, onUpdate: Restrict, map: "campaign_execution_reservation_parcel_fk")
+
+  @@unique([workspaceId, id], map: "campaign_execution_reservation_workspace_id_key")
+  @@index([workspaceId, campaignId], map: "campaign_execution_reservation_campaign_idx")
+  @@map("campaign_execution_reservation")
 }
