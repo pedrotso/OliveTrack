@@ -21,7 +21,8 @@ export GNUPGHOME="$work/gnupg"
 mkdir -p "$GNUPGHOME" "$work/content"
 
 echo "Backup made at $(date -u -r "$archive" +%FT%TZ), $(((started - $(stat -c %Y "$archive")) / 60)) minutes ago."
-gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt "$archive" 3<<<"$BACKUP_PASSPHRASE" \
+cp "$archive" "$work/encrypted"
+gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt "$work/encrypted" 3<<<"$BACKUP_PASSPHRASE" \
   | tar -C "$work/content" -xf -
 (cd "$work/content" && sha256sum --check --quiet SHA256SUMS)
 
