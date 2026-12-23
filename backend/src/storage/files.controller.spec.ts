@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import type { NextFunction, Response } from "express";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FILE_STORE } from "./file-store";
 import { FileIntakeService } from "./file-intake.service";
+import { FileIntegrityService } from "./file-integrity.service";
 import { FileRetrievalService } from "./file-retrieval.service";
 import { MAX_UPLOAD_BYTES } from "./file-validation";
 import { FilesController, type ScopedRequest } from "./files.controller";
@@ -33,6 +34,7 @@ beforeAll(async () => {
     providers: [
       { provide: FILE_STORE, useValue: store },
       { provide: STORED_FILE_REPOSITORY, useValue: repository },
+      FileIntegrityService,
       FileIntakeService,
       FileRetrievalService,
     ],
@@ -62,8 +64,9 @@ const pdf = (size: number) => {
   return content;
 };
 
-const upload = (content: Buffer, filename: string, scope = "granted") => {
+const upload = (content: Buffer, filename: string, scope = "granted", uploadId?: string) => {
   const form = new FormData();
+  if (uploadId !== undefined) form.append("uploadId", uploadId);
   form.append("file", new Blob([new Uint8Array(content)], { type: "application/pdf" }), filename);
   return fetch(new URL("/api/files", baseUrl), { method: "POST", body: form, headers: { "x-test-scope": scope } });
 };
@@ -132,6 +135,37 @@ describe("POST /api/files", () => {
     expect(response.status).toBe(400);
   });
 
+  it("answers a repeated uploadId with the same file, and different content with 409", async () => {
+    const uploadId = randomUUID();
+    const first = await upload(pdf(300), "talao.pdf", "granted", uploadId.toUpperCase());
+    const repeated = await upload(pdf(300), "talao.pdf", "granted", uploadId);
+    expect(first.status).toBe(201);
+    expect(repeated.status).toBe(201);
+    const body = (await first.json()) as { storedFileId: string };
+    expect(body.storedFileId).toBe(uploadId);
+    expect(await repeated.json()).toEqual(body);
+
+    expect((await upload(pdf(301), "talao.pdf", "granted", uploadId)).status).toBe(409);
+    expect((await upload(pdf(300), "talao.pdf", "other-workspace", uploadId)).status).toBe(409);
+  });
+
+  it("answers 503 when storing fails and finishes the upload on retry", async () => {
+    const uploadId = randomUUID();
+    const put = vi.spyOn(store, "put").mockRejectedValueOnce(new Error("disk full"));
+    try {
+      expect((await upload(pdf(300), "talao.pdf", "granted", uploadId)).status).toBe(503);
+      expect((await download(uploadId)).status).toBe(404);
+      expect((await upload(pdf(300), "talao.pdf", "granted", uploadId)).status).toBe(201);
+      expect((await download(uploadId)).status).toBe(200);
+    } finally {
+      put.mockRestore();
+    }
+  });
+
+  it("rejects an uploadId that is not a UUID with 400", async () => {
+    expect((await upload(pdf(100), "talao.pdf", "granted", "../x")).status).toBe(400);
+  });
+
   it("rejects a request without an authorised scope with 401", async () => {
     const response = await upload(pdf(100), "contrato.pdf", "none");
     expect(response.status).toBe(401);
@@ -173,6 +207,14 @@ describe("GET /api/files/:id", () => {
   it("answers 404 when the record exists but the object is gone", async () => {
     const { storedFileId } = await uploadOk(pdf(100), "contrato.pdf");
     await store.delete(`ws/${workspaceId}/${storedFileId}`);
+    expect((await download(storedFileId)).status).toBe(404);
+  });
+
+  it("answers 404 instead of serving an object corrupted on disk", async () => {
+    const { storedFileId } = await uploadOk(pdf(100), "contrato.pdf");
+    const corrupted = pdf(100);
+    corrupted[50] ^= 1; // same size, one bit changed
+    await writeFile(join(root, "ws", workspaceId, storedFileId), corrupted);
     expect((await download(storedFileId)).status).toBe(404);
   });
 

@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  Body,
+  ConflictException,
   Controller,
   Get,
   Header,
@@ -11,6 +13,7 @@ import {
   PayloadTooLargeException,
   Post,
   Req,
+  ServiceUnavailableException,
   StreamableFile,
   UnauthorizedException,
   UnsupportedMediaTypeException,
@@ -21,9 +24,11 @@ import { FileInterceptor } from "@nestjs/platform-express";
 import type { Request } from "express";
 import { memoryStorage } from "multer";
 import { attachmentDisposition } from "./content-disposition";
-import { FileIntakeService } from "./file-intake.service";
+import { FileIntakeService, UploadConflictError } from "./file-intake.service";
+import { StoredObjectUnavailableError } from "./file-integrity.service";
 import { FileRetrievalService } from "./file-retrieval.service";
 import { FileValidationError, MAX_UPLOAD_BYTES } from "./file-validation";
+import { isStorageUuid } from "./storage-key";
 
 /**
  * Account and workspace scope that the P4.1 access guard places on the request after checking
@@ -40,6 +45,14 @@ export type ScopedRequest = Request & { accessScope?: AccessScope };
 function requireScope(request: ScopedRequest): AccessScope {
   if (!request.accessScope) throw new UnauthorizedException();
   return request.accessScope;
+}
+
+/** Optional multipart field `uploadId`: the client UUID that makes an upload safe to retry. */
+function parseUploadId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const id = typeof value === "string" ? value.toLowerCase() : "";
+  if (!isStorageUuid(id)) throw new BadRequestException("The field 'uploadId' must be a UUID.");
+  return id;
 }
 
 @Controller("files")
@@ -60,9 +73,14 @@ export class FilesController {
       defParamCharset: "utf8",
     }),
   )
-  async upload(@Req() request: ScopedRequest, @UploadedFile() file: Express.Multer.File | undefined) {
+  async upload(
+    @Req() request: ScopedRequest,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body("uploadId") rawUploadId: unknown,
+  ) {
     const scope = requireScope(request);
     if (!file) throw new BadRequestException("Send the file in the multipart field 'file'.");
+    const uploadId = parseUploadId(rawUploadId);
 
     try {
       const stored = await this.intake.accept({
@@ -70,6 +88,7 @@ export class FilesController {
         userId: scope.userId,
         originalFilename: file.originalname,
         content: file.buffer,
+        uploadId,
       });
       // The storage key stays internal; clients refer to the stored file by its id.
       return {
@@ -84,6 +103,10 @@ export class FilesController {
         if (e.reason === "too_large") throw new PayloadTooLargeException(e.message);
         if (e.reason === "unsupported_format") throw new UnsupportedMediaTypeException(e.message);
         throw new BadRequestException(e.message);
+      }
+      if (e instanceof UploadConflictError) throw new ConflictException(e.message);
+      if (e instanceof StoredObjectUnavailableError) {
+        throw new ServiceUnavailableException("The file was not stored. Send it again with the same uploadId.");
       }
       throw e;
     }

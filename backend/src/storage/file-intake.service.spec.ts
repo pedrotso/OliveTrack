@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { FileIntakeService, StoredObjectUnavailableError, cleanOriginalFilename } from "./file-intake.service";
+import { FileIntakeService, UploadConflictError, cleanOriginalFilename } from "./file-intake.service";
+import { FileIntegrityService, StoredObjectUnavailableError } from "./file-integrity.service";
 import type { FileStore } from "./file-store";
 import { FileValidationError } from "./file-validation";
 import { InMemoryStoredFileRepository } from "./in-memory-stored-file.repository";
@@ -42,11 +43,14 @@ class TrackingRepository extends InMemoryStoredFileRepository {
   }
 }
 
+const createService = (store: FileStore, repository: StoredFileRepository) =>
+  new FileIntakeService(store, repository, new FileIntegrityService(store, repository));
+
 describe("FileIntakeService", () => {
   it("records the file as uploading, stores it, then marks it available", async () => {
     const store = new MemoryStore();
     const repository = new TrackingRepository();
-    const service = new FileIntakeService(store, repository);
+    const service = createService(store, repository);
 
     const stored = await service.accept({ workspaceId, userId, originalFilename: "talao.pdf", content: pdf });
 
@@ -59,7 +63,7 @@ describe("FileIntakeService", () => {
   it("creates no record and stores nothing for a rejected file", async () => {
     const store = new MemoryStore();
     const repository = new TrackingRepository();
-    const service = new FileIntakeService(store, repository);
+    const service = createService(store, repository);
 
     await expect(
       service.accept({ workspaceId, userId, originalFilename: "virus.pdf", content: Buffer.from("MZ") }),
@@ -68,31 +72,97 @@ describe("FileIntakeService", () => {
     expect(store.objects.size).toBe(0);
   });
 
-  it("marks the record deletion_pending and removes the object when storing fails", async () => {
+  it("keeps a failed upload as uploading and finishes it when the same upload is repeated", async () => {
     const store = new MemoryStore();
+    const put = store.put.bind(store);
     store.put = async () => {
       throw new Error("disk full");
     };
     const repository = new TrackingRepository();
-    const service = new FileIntakeService(store, repository);
+    const service = createService(store, repository);
+    const input = { workspaceId, userId, originalFilename: "a.pdf", content: pdf, uploadId: randomUUID() };
 
-    await expect(service.accept({ workspaceId, userId, originalFilename: "a.pdf", content: pdf })).rejects.toThrow(
-      "disk full",
-    );
-    expect(repository.history).toEqual(["uploading", "deletion_pending"]);
-    expect(store.deleted).toHaveLength(1);
+    await expect(service.accept(input)).rejects.toBeInstanceOf(StoredObjectUnavailableError);
+    expect(repository.history).toEqual(["uploading"]);
+
+    store.put = put;
+    const stored = await service.accept(input);
+    expect(stored.id).toBe(input.uploadId);
+    expect(repository.history).toEqual(["uploading", "available"]);
+    expect(store.objects.size).toBe(1);
   });
 
-  it("does not mark an incomplete object as available", async () => {
-    const store = new MemoryStore();
-    store.head = async () => ({ byteSize: 1 });
-    const repository = new TrackingRepository();
-    const service = new FileIntakeService(store, repository);
+  it("never marks a corrupted or incomplete object as available, and replaces it on retry", async () => {
+    for (const damaged of [Buffer.from("%PDF-1.7\nsamplE"), pdf.subarray(0, 5)]) {
+      const store = new MemoryStore();
+      const put = store.put.bind(store);
+      store.put = (key) => put(key, damaged);
+      const repository = new TrackingRepository();
+      const service = createService(store, repository);
+      const input = { workspaceId, userId, originalFilename: "a.pdf", content: pdf, uploadId: randomUUID() };
 
-    await expect(
-      service.accept({ workspaceId, userId, originalFilename: "a.pdf", content: pdf }),
-    ).rejects.toBeInstanceOf(StoredObjectUnavailableError);
-    expect(repository.history).toEqual(["uploading", "deletion_pending"]);
+      await expect(service.accept(input)).rejects.toBeInstanceOf(StoredObjectUnavailableError);
+      expect(repository.history).toEqual(["uploading"]);
+      expect(store.objects.size).toBe(0);
+
+      store.put = put;
+      const stored = await service.accept(input);
+      expect(store.objects.get(stored.storageKey)).toEqual(pdf);
+    }
+  });
+
+  it("resumes without storing again when only the status update had failed", async () => {
+    const store = new MemoryStore();
+    const repository = new TrackingRepository();
+    const updateStatus = repository.updateStatus.bind(repository);
+    repository.updateStatus = async () => {
+      throw new Error("database unavailable");
+    };
+    const service = createService(store, repository);
+    const input = { workspaceId, userId, originalFilename: "a.pdf", content: pdf, uploadId: randomUUID() };
+    await expect(service.accept(input)).rejects.toThrow("database unavailable");
+
+    repository.updateStatus = updateStatus;
+    store.put = async () => {
+      throw new Error("must not store twice");
+    };
+    expect((await service.accept(input)).storageStatus).toBe("available");
+  });
+
+  it("accepts the upload when a simultaneous retry stored the same object first", async () => {
+    const store = new MemoryStore();
+    const put = store.put.bind(store);
+    store.put = async (key, content) => {
+      await put(key, content);
+      throw new Error("EEXIST");
+    };
+    const service = createService(store, new TrackingRepository());
+    const stored = await service.accept({ workspaceId, userId, originalFilename: "a.pdf", content: pdf });
+    expect(stored.storageStatus).toBe("available");
+    expect(store.objects.size).toBe(1);
+  });
+
+  it("refuses a repeated upload id with other content, another account or pending deletion", async () => {
+    const repository = new TrackingRepository();
+    const service = createService(new MemoryStore(), repository);
+    const input = { workspaceId, userId, originalFilename: "a.pdf", content: pdf, uploadId: randomUUID() };
+    await service.accept(input);
+
+    await expect(service.accept({ ...input, content: Buffer.from("%PDF-other") })).rejects.toBeInstanceOf(
+      UploadConflictError,
+    );
+    await expect(service.accept({ ...input, userId: randomUUID() })).rejects.toBeInstanceOf(UploadConflictError);
+    await repository.updateStatus(workspaceId, input.uploadId, "deletion_pending");
+    await expect(service.accept(input)).rejects.toBeInstanceOf(UploadConflictError);
+  });
+
+  it("does not confirm a repeated upload whose stored object was damaged later", async () => {
+    const store = new MemoryStore();
+    const service = createService(store, new TrackingRepository());
+    const input = { workspaceId, userId, originalFilename: "a.pdf", content: pdf, uploadId: randomUUID() };
+    const stored = await service.accept(input);
+    store.objects.set(stored.storageKey, Buffer.from("%PDF-1.7\nsamplE"));
+    await expect(service.accept(input)).rejects.toBeInstanceOf(StoredObjectUnavailableError);
   });
 
   it("stores nothing when the metadata cannot be recorded", async () => {
@@ -101,12 +171,55 @@ describe("FileIntakeService", () => {
     repository.create = async () => {
       throw new Error("database unavailable");
     };
-    const service = new FileIntakeService(store, repository);
+    const service = createService(store, repository);
 
     await expect(service.accept({ workspaceId, userId, originalFilename: "a.pdf", content: pdf })).rejects.toThrow(
       "database unavailable",
     );
     expect(store.objects.size).toBe(0);
+  });
+});
+
+describe("FileIntegrityService.requireAssociable", () => {
+  const setup = async () => {
+    const store = new MemoryStore();
+    const repository = new TrackingRepository();
+    const integrity = new FileIntegrityService(store, repository);
+    const stored = await new FileIntakeService(store, repository, integrity).accept({
+      workspaceId,
+      userId,
+      originalFilename: "contrato.pdf",
+      content: pdf,
+    });
+    return { store, repository, integrity, stored };
+  };
+
+  it("returns an available and intact file", async () => {
+    const { integrity, stored } = await setup();
+    expect(await integrity.requireAssociable(workspaceId, stored.id)).toEqual(stored);
+  });
+
+  it("refuses a corrupted object of the same size, and a missing object", async () => {
+    const { store, integrity, stored } = await setup();
+    store.objects.set(stored.storageKey, Buffer.from("%PDF-1.7\nsamplE"));
+    await expect(integrity.requireAssociable(workspaceId, stored.id)).rejects.toBeInstanceOf(
+      StoredObjectUnavailableError,
+    );
+    store.objects.clear();
+    await expect(integrity.requireAssociable(workspaceId, stored.id)).rejects.toBeInstanceOf(
+      StoredObjectUnavailableError,
+    );
+  });
+
+  it("refuses another workspace's file and a file that is not available", async () => {
+    const { repository, integrity, stored } = await setup();
+    await expect(integrity.requireAssociable(randomUUID(), stored.id)).rejects.toBeInstanceOf(
+      StoredObjectUnavailableError,
+    );
+    await repository.updateStatus(workspaceId, stored.id, "uploading");
+    await expect(integrity.requireAssociable(workspaceId, stored.id)).rejects.toBeInstanceOf(
+      StoredObjectUnavailableError,
+    );
   });
 });
 

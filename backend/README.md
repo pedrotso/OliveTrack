@@ -30,7 +30,19 @@ Objects use the opaque key `ws/<workspace_id>/<stored_file_id>`. Keys never cont
 | `FILE_STORAGE_DRIVER` | `local` | Storage implementation. `local` writes to disk; an S3-compatible driver follows the hosting decision (Q-ARCH-02). |
 | `FILE_STORAGE_DIR` | `.storage` | Folder for local files, relative to the backend folder. Git ignores `.storage/`. |
 
-`POST /api/files` takes one multipart field named `file`. The service records the metadata as `uploading`, stores the object, and marks the record `available` only after the complete object is confirmed. If storing fails, the record becomes `deletion_pending` and the partial object is removed.
+`POST /api/files` takes the multipart field `file` and an optional `uploadId`. The service records the metadata as `uploading`, stores the object, reads it back, and marks the record `available` only when its size and SHA-256 digest match the received bytes.
+
+`uploadId` is a UUID that the client generates and repeats on every retry. It becomes the `storedFileId`:
+
+| Situation | Answer |
+| --- | --- |
+| Storing or checking the object failed | `503`. The record stays `uploading`; the same request finishes the upload. |
+| The upload had already finished | `201` with the same file. No second file is created. |
+| Same `uploadId` with different content, account or workspace | `409` |
+
+A retry sends the whole file again (at most 10 MB); it does not continue from the last byte. Without `uploadId`, a repeated request creates another file.
+
+Before linking a file to a document, ticket or signature, call `FileIntegrityService.requireAssociable(workspaceId, storedFileId)`. It re-reads the object and throws `StoredObjectUnavailableError` if the file is missing, unavailable or corrupted. Downloads make the same check and answer `404`, and the API logs the id of the damaged file.
 
 `GET /api/files/:id` serves an available file of the caller's workspace as a private attachment (`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`). Files of another workspace answer `404`, like missing files. Both endpoints read the workspace from the access scope that the account and access guard (P4.1) places on the request, so they answer `401` until that guard is in place.
 
@@ -63,7 +75,7 @@ The integration test requires PostgreSQL to respond and reads the applied migrat
 
 ## Planned deployment and offline data
 
-P4 deploys the NestJS runtime image and provides a private PostgreSQL database for each deployed environment. A separate release step with the Prisma CLI applies reviewed migrations with `npm run db:deploy -w backend` before rollout. The Docker `build` target includes Prisma CLI. Set `DATABASE_URL` through the deployment’s secret configuration. Keep PostgreSQL behind the API and serve the frontend over HTTPS with `/api` routed to NestJS. [Prisma development and production workflow](https://docs.prisma.io/docs/orm/v6/prisma-migrate/workflows/development-and-production)
+The [deployment guide](../docs/operations/deployment.md) and the [backup guide](../docs/operations/backup-restore.md) describe the production stack in `deploy/`. P4 deploys the NestJS runtime image and provides a private PostgreSQL database for each deployed environment. A separate release step with the Prisma CLI applies reviewed migrations with `npm run db:deploy -w backend` before rollout. The Docker `build` target includes Prisma CLI. Set `DATABASE_URL` through the deployment’s secret configuration. Keep PostgreSQL behind the API and serve the frontend over HTTPS with `/api` routed to NestJS. [Prisma development and production workflow](https://docs.prisma.io/docs/orm/v6/prisma-migrate/workflows/development-and-production)
 
 PostgreSQL stores the centrally accepted records. The PWA prepares authorised data in IndexedDB and stores each permitted offline change and its outbox operation in one local transaction. On opening the app or reconnecting, the PWA can send pending operations in dependency order. The API checks permissions, reuses the result for an identical operation ID, and validates the base revision before accepting the change in PostgreSQL. A stale base revision produces a conflict for review. The device then pulls authorised changes and deletion markers from its last saved cursor.
 

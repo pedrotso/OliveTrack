@@ -1,13 +1,18 @@
-import type { StorageStatus, StoredFileRecord, StoredFileRepository } from "./stored-file.repository";
+import {
+  DuplicateStoredFileError,
+  type StorageStatus,
+  type StoredFileRecord,
+  type StoredFileRepository,
+} from "./stored-file.repository";
 
 /** Repository kept in memory, for tests. Data is lost when the process stops. */
 export class InMemoryStoredFileRepository implements StoredFileRepository {
   private readonly records = new Map<string, StoredFileRecord>();
 
   async create(record: StoredFileRecord): Promise<void> {
-    if (this.records.has(record.id)) throw new Error(`Stored file ${record.id} already exists.`);
+    if (this.records.has(record.id)) throw new DuplicateStoredFileError();
     if ([...this.records.values()].some((r) => r.storageKey === record.storageKey)) {
-      throw new Error("Storage key already in use.");
+      throw new DuplicateStoredFileError();
     }
     this.records.set(record.id, { ...record });
   }

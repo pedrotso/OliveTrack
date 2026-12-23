@@ -26,8 +26,9 @@ export class LocalFileStore implements FileStore {
     // Write a temporary file, then link it to the final name: readers never see a partial
     // object, and an existing object is never overwritten (link fails with EEXIST).
     const temporary = `${target}.part-${randomUUID()}`;
-    await writeFile(temporary, content, { flag: "wx" });
     try {
+      // flush: the bytes are on the disk, not only in memory, before the file is confirmed.
+      await writeFile(temporary, content, { flag: "wx", flush: true });
       await link(temporary, target);
     } finally {
       await unlink(temporary).catch(() => undefined);

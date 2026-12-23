@@ -2,6 +2,7 @@ import { Global, Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { FILE_STORE, type FileStore } from "./file-store";
 import { FileIntakeService } from "./file-intake.service";
+import { FileIntegrityService } from "./file-integrity.service";
 import { FileRetrievalService } from "./file-retrieval.service";
 import { FilesController } from "./files.controller";
 import { LocalFileStore } from "./local-file-store";
@@ -24,9 +25,10 @@ export function createFileStore(config: Pick<ConfigService, "get">): FileStore {
     { provide: FILE_STORE, useFactory: createFileStore, inject: [ConfigService] },
     // Replaced by the Prisma repository once the stored_file table exists (P3.2).
     { provide: STORED_FILE_REPOSITORY, useClass: UnconfiguredStoredFileRepository },
+    FileIntegrityService,
     FileIntakeService,
     FileRetrievalService,
   ],
-  exports: [FILE_STORE, STORED_FILE_REPOSITORY, FileIntakeService, FileRetrievalService],
+  exports: [FILE_STORE, STORED_FILE_REPOSITORY, FileIntegrityService, FileIntakeService, FileRetrievalService],
 })
 export class StorageModule {}

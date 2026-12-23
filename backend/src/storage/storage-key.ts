@@ -1,6 +1,11 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const KEY = /^ws\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/;
 
+/** True for a lowercase UUID, the only form that storage keys accept. */
+export function isStorageUuid(value: string): boolean {
+  return UUID.test(value);
+}
+
 export interface StorageKeyParts {
   workspaceId: string;
   storedFileId: string;

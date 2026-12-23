@@ -18,11 +18,19 @@ export interface StoredFileRecord {
   storageStatus: StorageStatus;
 }
 
+export class DuplicateStoredFileError extends Error {
+  constructor() {
+    super("A stored file with this id already exists.");
+    this.name = "DuplicateStoredFileError";
+  }
+}
+
 /**
  * Persistence contract for StoredFile metadata. The Prisma implementation is added once the
  * `stored_file` table exists in the schema (P3.2). Every lookup is scoped to one workspace.
  */
 export interface StoredFileRepository {
+  /** Throws DuplicateStoredFileError if the id or storage key already exists, in any workspace. */
   create(record: StoredFileRecord): Promise<void>;
   findById(workspaceId: string, id: string): Promise<StoredFileRecord | null>;
   updateStatus(workspaceId: string, id: string, status: StorageStatus): Promise<void>;
