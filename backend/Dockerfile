@@ -24,6 +24,9 @@ COPY --from=build /app/node_modules/.prisma/client ./node_modules/.prisma/client
 COPY --from=build /app/shared/dist ./shared/dist
 COPY --from=build /app/backend/dist ./backend/dist
 
+# The volume mounted here takes this owner, so the API can write without running as root.
+RUN mkdir -p /data/files && chown node:node /data/files
+
 USER node
 EXPOSE 3001
 CMD ["node", "backend/dist/main.js"]
