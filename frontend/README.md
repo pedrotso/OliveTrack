@@ -50,3 +50,13 @@ The installation test exercises the application shell on a real device. Business
 ## Icons
 
 Update `public/favicon.svg` and run `node scripts/gen-icons.mjs` from the frontend folder to regenerate the two PNG icons.
+
+## Develop the P5 screens with mock data
+
+Until P4.1 provides sign-in, start the dev server with a development session backed by synthetic data:
+
+```sh
+VITE_DEV_SESSION=authenticated npm run dev -w frontend
+```
+
+`/app` then opens the mobile workspace and `/app/dev/ui` shows the component catalogue. The data lives in `src/mocks` and is never part of a production build. Screens read and write only through `src/data` (repository, workspace-scoped query keys and hooks). The approved design is in `docs/design/`.

@@ -1,6 +1,16 @@
-import { Link, Route, Routes } from 'react-router-dom'
+import { Link, Outlet, Route, Routes } from 'react-router-dom'
 import AppLayout from './layouts/AppLayout'
 import RequireSession, { type SessionStatus } from './routing/RequireSession'
+import WorkspaceLayout from './layouts/WorkspaceLayout'
+import { propertyRoutes } from './features/properties/routes'
+import { campaignRoutes } from './features/campaigns/routes'
+import { workerRoutes } from './features/workers/routes'
+import { planningRoutes } from './features/planning/routes'
+import { workRoutes } from './features/work/routes'
+import { deliveryRoutes } from './features/deliveries/routes'
+import TodayPage from './features/work/pages/TodayPage'
+import MorePage from './features/more/pages/MorePage'
+import UiCatalogPage from './dev/UiCatalogPage'
 
 function HomePage() {
   return (
@@ -32,13 +42,23 @@ export default function AppRoutes({ sessionStatus }: { sessionStatus: SessionSta
     <Routes>
       <Route element={<AppLayout />}>
         <Route index element={<HomePage />} />
-        <Route path="app" element={<RequireSession sessionStatus={sessionStatus} />}>
-          <Route
-            index
-            element={<h1 className="text-3xl font-semibold tracking-tight text-stone-950">Workspace</h1>}
-          />
-        </Route>
         <Route path="*" element={<NotFoundPage />} />
+      </Route>
+      {/* The signed-in workspace has its own mobile shell; access messages keep the public header. */}
+      <Route path="app" element={sessionStatus === 'authenticated' ? <Outlet /> : <AppLayout />}>
+        <Route element={<RequireSession sessionStatus={sessionStatus} />}>
+          <Route element={<WorkspaceLayout />}>
+            <Route index element={<TodayPage />} />
+            {propertyRoutes}
+            {campaignRoutes}
+            {workerRoutes}
+            {planningRoutes}
+            {workRoutes}
+            {deliveryRoutes}
+            <Route path="more" element={<MorePage />} />
+          </Route>
+          {import.meta.env.DEV && <Route path="dev/ui" element={<UiCatalogPage />} />}
+        </Route>
       </Route>
     </Routes>
   )
