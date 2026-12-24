@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test:pwa": "node --test test/pwa-build.test.mjs"
+    "test:pwa": "node --test test/pwa-build.test.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "@app/shared": "0.1.0",
@@ -29,12 +30,14 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "fake-indexeddb": "6.2.9",
     "oxlint": "1.93.0",
     "sharp": "0.33.5",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "vite": "8.3.7",
     "vite-plugin-pwa": "2.0.0",
+    "vitest": "5.1.2",
     "workbox-window": "7.4.1"
   }
 }

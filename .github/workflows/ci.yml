@@ -43,7 +43,10 @@ jobs:
         run: npm run test:pwa -w frontend
       - name: Run backend unit tests
         if: matrix.workspace == 'backend'
-        run: npm test
+        run: npm test -w backend
+      - name: Run frontend unit tests
+        if: matrix.workspace == 'frontend'
+        run: npm test -w frontend
 
   postgres-integration:
     name: PostgreSQL integration

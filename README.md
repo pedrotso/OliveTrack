@@ -12,6 +12,7 @@ The [project report](docs/report/report.pdf) and its [LaTeX sources](docs/report
 | --- | --- | --- |
 | **P2.1** | Pinned Node.js and npm, reproducible workspace installs, PostgreSQL Compose, backend Docker image and five required `main` checks. | All five checks passed on [PR #35](https://github.com/pedrotso/OliveTrack/pull/35). Clean install, build and local startup also passed. |
 | **P2.2** | Eleven NestJS domain modules with controller/service tests, API liveness, a branded PWA shell, protected workspace navigation and PostgreSQL integration checks. | Build, type checks, lint, unit tests, PostgreSQL integration and Docker startup passed locally. The PWA installed on desktop and a physical phone and opened offline on the phone. The updated GitHub workflow is pending its first pull-request run. |
+| **P3.3** | Local IndexedDB store with an atomic outbox, seven operation states, prepared subsets, deletion markers, file readiness and clean-up, behind the existing `DataRepository`. Synthetic seed for development. | Frontend unit tests on `fake-indexeddb` and a manual check in desktop Chromium. Not yet run on a phone. |
 
 P3 adds the business data model and local prepared data. P4 adds the account, synchronisation and deployment behaviour. The [frontend test guide](frontend/README.md#install-and-test-on-a-physical-phone) covers the phone test. The [backend guide](backend/README.md#database-migrations) covers migrations and deployment.
 
