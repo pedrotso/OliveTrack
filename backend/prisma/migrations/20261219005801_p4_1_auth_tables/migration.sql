@@ -1,6 +1,3 @@
--- CreateEnum
-CREATE TYPE "auth_challenge_purpose" AS ENUM ('email_verification', 'password_reset');
-
 -- CreateTable
 CREATE TABLE "user_credential" (
     "user_id" UUID NOT NULL,
