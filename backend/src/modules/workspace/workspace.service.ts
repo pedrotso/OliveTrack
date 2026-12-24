@@ -10,6 +10,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { MailService } from "../../mail/mail.service";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   generateOpaqueToken,
@@ -48,6 +49,7 @@ export class WorkspaceService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ConfigService) private readonly config: ConfigService,
     @Inject(AuthService) private readonly authService: AuthService,
+    @Inject(MailService) private readonly mail: MailService,
   ) {}
 
   private parsePositiveNumber(raw: string | undefined, fallback: number): number {
@@ -77,6 +79,15 @@ export class WorkspaceService {
         this.config.get<string>("OFFLINE_VALIDATION_TTL_HOURS"),
         168,
       ) * HOUR_MS
+    );
+  }
+
+  private computeOfflineExpiresAt(now: Date, sessionExpiresAt: Date): Date {
+    return new Date(
+      Math.min(
+        now.getTime() + this.getOfflineValidationTtlMs(),
+        sessionExpiresAt.getTime(),
+      ),
     );
   }
 
@@ -325,6 +336,20 @@ export class WorkspaceService {
     const expiresAt = new Date(now.getTime() + this.getInvitationTokenTtlMs());
 
     const invitation = await this.prisma.$transaction(async (tx) => {
+      // Cancel any existing pending invitations for this email so repeated invites
+      // do not leave duplicate usable links (FR-006).
+      await tx.managerInvitation.updateMany({
+        where: {
+          workspaceId,
+          recipientEmail: input.recipientEmail,
+          invitationStatus: "pending",
+        },
+        data: {
+          invitationStatus: "revoked",
+          revision: { increment: 1 },
+        },
+      });
+
       const created = await tx.managerInvitation.create({
         data: {
           workspaceId,
@@ -347,6 +372,8 @@ export class WorkspaceService {
       return created;
     });
 
+    this.mail.sendInvitation(input.recipientEmail, rawToken);
+
     return {
       id: invitation.id,
       workspaceId: invitation.workspaceId,
@@ -355,6 +382,126 @@ export class WorkspaceService {
       expiresAt: invitation.expiresAt.toISOString(),
       initialGrants: normalisedGrants,
       createdAt: invitation.createdAt.toISOString(),
+      ...(this.shouldExposeDevTokens() ? { devToken: rawToken } : {}),
+    };
+  }
+
+  async resendInvitation(workspaceId: string, invitationId: string) {
+    const invitation = await this.prisma.managerInvitation.findUnique({
+      where: { workspaceId_id: { workspaceId, id: invitationId } },
+    });
+
+    if (!invitation) {
+      throw new NotFoundException("Manager invitation not found.");
+    }
+
+    if (
+      invitation.invitationStatus !== "pending" &&
+      invitation.invitationStatus !== "expired"
+    ) {
+      throw new ConflictException(
+        `Cannot resend invitation with status '${invitation.invitationStatus}'.`,
+      );
+    }
+
+    const existingUser = await this.prisma.user.findUnique({
+      where: { normalisedEmail: invitation.recipientEmail },
+      include: {
+        workspaceMemberships: {
+          where: { workspaceId },
+          select: { workspaceRole: true, accessStatus: true },
+        },
+      },
+    });
+
+    if (existingUser?.systemRole === "technical_administrator") {
+      throw new BadRequestException(
+        "Technical administrator accounts cannot be invited as managers.",
+      );
+    }
+
+    const existingMembership = existingUser?.workspaceMemberships[0];
+    if (existingMembership?.workspaceRole === "owner") {
+      throw new ConflictException("The workspace owner already has full access.");
+    }
+    if (existingMembership?.accessStatus === "active") {
+      throw new ConflictException(
+        "This email already has an active manager membership in this workspace.",
+      );
+    }
+
+    const parsedGrants = initialGrantsSchema.safeParse(invitation.initialGrants);
+    if (!parsedGrants.success) {
+      throw new ConflictException("Stored invitation grants are invalid.");
+    }
+    const normalisedGrants = this.normaliseInitialGrants(parsedGrants.data);
+    await this.assertTargetsValid(workspaceId, normalisedGrants, false);
+
+    const now = new Date();
+    const rawToken = generateOpaqueToken();
+    const tokenHash = hashToken(rawToken);
+    const expiresAt = new Date(now.getTime() + this.getInvitationTokenTtlMs());
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.managerInvitation.updateMany({
+        where: {
+          id: invitationId,
+          workspaceId,
+          invitationStatus: { in: ["pending", "expired"] },
+        },
+        data: {
+          invitationStatus: "pending",
+          expiresAt,
+          revision: { increment: 1 },
+        },
+      });
+
+      if (claimed.count !== 1) {
+        throw new ConflictException("Invitation can no longer be resent.");
+      }
+
+      // Cancel any other pending invitations for the same email.
+      await tx.managerInvitation.updateMany({
+        where: {
+          workspaceId,
+          recipientEmail: invitation.recipientEmail,
+          id: { not: invitationId },
+          invitationStatus: "pending",
+        },
+        data: {
+          invitationStatus: "revoked",
+          revision: { increment: 1 },
+        },
+      });
+
+      // Replace prior tokens so old invite links stop working immediately.
+      await tx.managerInvitationToken.deleteMany({
+        where: { workspaceId, invitationId },
+      });
+
+      await tx.managerInvitationToken.create({
+        data: {
+          workspaceId,
+          invitationId,
+          tokenHash,
+        },
+      });
+
+      return tx.managerInvitation.findUniqueOrThrow({
+        where: { id: invitationId },
+      });
+    });
+
+    this.mail.sendInvitation(updated.recipientEmail, rawToken);
+
+    return {
+      id: updated.id,
+      workspaceId: updated.workspaceId,
+      recipientEmail: updated.recipientEmail,
+      invitationStatus: updated.invitationStatus,
+      expiresAt: updated.expiresAt.toISOString(),
+      initialGrants: normalisedGrants,
+      revision: updated.revision,
       ...(this.shouldExposeDevTokens() ? { devToken: rawToken } : {}),
     };
   }
@@ -556,9 +703,7 @@ export class WorkspaceService {
         const rawSessionToken = generateOpaqueToken();
         const sessionTokenHash = hashToken(rawSessionToken);
         const expiresAt = new Date(now.getTime() + this.getSessionTtlMs());
-        const offlineExpiresAt = new Date(
-          now.getTime() + this.getOfflineValidationTtlMs(),
-        );
+        const offlineExpiresAt = this.computeOfflineExpiresAt(now, expiresAt);
 
         const result = await this.prisma.$transaction(async (tx) => {
           const user = await tx.user.create({
@@ -614,6 +759,19 @@ export class WorkspaceService {
               "This invitation has already been used, revoked, or expired.",
             );
           }
+
+          await tx.managerInvitation.updateMany({
+            where: {
+              workspaceId: invitation.workspaceId,
+              recipientEmail: invitation.recipientEmail,
+              id: { not: invitation.id },
+              invitationStatus: "pending",
+            },
+            data: {
+              invitationStatus: "revoked",
+              revision: { increment: 1 },
+            },
+          });
 
           const session = await tx.authSession.create({
             data: {
@@ -736,6 +894,19 @@ export class WorkspaceService {
           );
         }
 
+        await tx.managerInvitation.updateMany({
+          where: {
+            workspaceId: invitation.workspaceId,
+            recipientEmail: invitation.recipientEmail,
+            id: { not: invitation.id },
+            invitationStatus: "pending",
+          },
+          data: {
+            invitationStatus: "revoked",
+            revision: { increment: 1 },
+          },
+        });
+
         return activeMembership;
       });
 
@@ -841,32 +1012,57 @@ export class WorkspaceService {
   }
 
   async revokeMembership(workspaceId: string, membershipId: string) {
-    const membership = await this.getManagerMembershipInWorkspace(
-      workspaceId,
-      membershipId,
-    );
-
-    if (membership.accessStatus === "revoked") {
-      throw new ConflictException("Membership is already revoked.");
-    }
-
     const now = new Date();
-    const updated = await this.prisma.workspaceMembership.update({
-      where: { id: membership.id },
-      data: {
-        accessStatus: "revoked",
-        revokedAt: now,
-        revision: { increment: 1 },
-      },
-    });
 
-    return {
-      id: updated.id,
-      workspaceId: updated.workspaceId,
-      accessStatus: updated.accessStatus,
-      revokedAt: updated.revokedAt!.toISOString(),
-      revision: updated.revision,
-    };
+    return this.prisma.$transaction(async (tx) => {
+      const membership = await tx.workspaceMembership.findUnique({
+        where: { workspaceId_id: { workspaceId, id: membershipId } },
+        include: { user: { select: { normalisedEmail: true } } },
+      });
+
+      if (!membership) {
+        throw new NotFoundException("Workspace membership not found.");
+      }
+
+      if (membership.workspaceRole === "owner") {
+        throw new ForbiddenException(
+          "Owner membership cannot be modified or revoked through manager delegation routes.",
+        );
+      }
+
+      if (membership.accessStatus === "revoked") {
+        throw new ConflictException("Membership is already revoked.");
+      }
+
+      const updated = await tx.workspaceMembership.update({
+        where: { id: membership.id },
+        data: {
+          accessStatus: "revoked",
+          revokedAt: now,
+          revision: { increment: 1 },
+        },
+      });
+
+      await tx.managerInvitation.updateMany({
+        where: {
+          workspaceId,
+          recipientEmail: membership.user.normalisedEmail,
+          invitationStatus: "pending",
+        },
+        data: {
+          invitationStatus: "revoked",
+          revision: { increment: 1 },
+        },
+      });
+
+      return {
+        id: updated.id,
+        workspaceId: updated.workspaceId,
+        accessStatus: updated.accessStatus,
+        revokedAt: updated.revokedAt!.toISOString(),
+        revision: updated.revision,
+      };
+    });
   }
 
   async replacePropertyGrants(

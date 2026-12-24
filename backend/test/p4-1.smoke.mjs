@@ -85,7 +85,97 @@ try {
   );
   step("CORS preflight allows PATCH");
 
-  // 2. Seeded technical_administrator login
+  // 2. Owner self-registration (invalid timezone -> 400, valid -> 201, duplicate -> 409)
+  const badTz = await api("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Smoke Owner",
+      email: ownerEmail,
+      password: ownerPassword,
+      workspaceName: `Finca Smoke ${runId}`,
+      businessTimezone: "Mars/Olympus",
+    },
+  });
+  assert.equal(badTz.status, 400);
+
+  const registered = await api("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Smoke Owner",
+      email: ownerEmail.toUpperCase(),
+      password: ownerPassword,
+      workspaceName: `Finca Smoke ${runId}`,
+      businessTimezone: "Europe/Madrid",
+    },
+  });
+  assert.equal(registered.status, 201, JSON.stringify(registered.body));
+  assert.ok(
+    registered.body.devToken,
+    "Missing devToken. Set AUTH_DEV_EXPOSE_TOKENS=true in backend/.env.",
+  );
+  const ownerRow = await prisma.user.findUnique({
+    where: { normalisedEmail: ownerEmail },
+    include: { workspaceMemberships: true },
+  });
+  const ownerId = ownerRow.id;
+  createdUserIds.push(ownerId);
+  createdWorkspaceId = ownerRow.workspaceMemberships[0].workspaceId;
+
+  // Registering again replaces the pending registration and answers the same way.
+  const again = await api("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Smoke Owner",
+      email: ownerEmail,
+      password: ownerPassword,
+      workspaceName: `Finca Smoke ${runId}`,
+      businessTimezone: "Europe/Madrid",
+    },
+  });
+  assert.equal(again.status, 201, JSON.stringify(again.body));
+  assert.equal(again.body.message, registered.body.message);
+  assert.equal(await prisma.user.count({ where: { normalisedEmail: ownerEmail } }), 1);
+  const firstVerificationToken = again.body.devToken;
+  step("owner self-registration, email normalisation, timezone check, and single account per email");
+
+  // 3. Resend verification invalidates old token; verify activates existing owner/workspace
+  const resent = await api("/auth/verify-email/resend", {
+    method: "POST",
+    body: { email: ownerEmail },
+  });
+  assert.equal(resent.status, 200, JSON.stringify(resent.body));
+  const freshVerificationToken = resent.body.devToken;
+  assert.ok(freshVerificationToken && freshVerificationToken !== firstVerificationToken);
+
+  const staleVerify = await api("/auth/verify-email", {
+    method: "POST",
+    body: { token: firstVerificationToken, password: ownerPassword },
+  });
+  assert.equal(staleVerify.status, 401);
+
+  const wrongPassword = await api("/auth/verify-email", {
+    method: "POST",
+    body: { token: freshVerificationToken, password: "not-the-password" },
+  });
+  assert.equal(wrongPassword.status, 401);
+
+  const verified = await api("/auth/verify-email", {
+    method: "POST",
+    body: {
+      token: freshVerificationToken,
+      password: ownerPassword,
+      deviceLabel: "smoke-owner",
+    },
+  });
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+  assert.equal(verified.body.user.id, ownerId);
+  assert.equal(verified.body.user.accountStatus, "active");
+  assert.equal(verified.body.memberships[0].workspaceId, createdWorkspaceId);
+  assert.equal(verified.body.memberships[0].workspaceRole, "owner");
+  let ownerToken = verified.body.sessionToken;
+  step("resend verification invalidates old token and verifies existing owner/workspace");
+
+  // 4. technical_administrator remains denied from operational workspaces
   const adminLogin = await api("/auth/login", {
     method: "POST",
     body: { email: adminEmail, password: adminPassword, deviceLabel: "smoke-admin" },
@@ -93,106 +183,14 @@ try {
   assert.equal(adminLogin.status, 200, JSON.stringify(adminLogin.body));
   assert.equal(adminLogin.body.user.systemRole, "technical_administrator");
   adminSessionToken = adminLogin.body.sessionToken;
-  step("technical_administrator login");
 
-  // 3. Provision owner (invalid timezone rejected, valid succeeds, duplicate returns 409)
-  const badTz = await api("/admin/provisioning/owners", {
-    method: "POST",
-    token: adminSessionToken,
-    body: {
-      ownerName: "Smoke Owner",
-      ownerEmail,
-      workspaceName: `Finca Smoke ${runId}`,
-      businessTimezone: "Mars/Olympus",
-    },
-  });
-  assert.equal(badTz.status, 400);
-
-  const provisioned = await api("/admin/provisioning/owners", {
-    method: "POST",
-    token: adminSessionToken,
-    body: {
-      ownerName: "Smoke Owner",
-      ownerEmail: ownerEmail.toUpperCase(),
-      workspaceName: `Finca Smoke ${runId}`,
-      businessTimezone: "Europe/Madrid",
-    },
-  });
-  assert.equal(provisioned.status, 201, JSON.stringify(provisioned.body));
-  assert.ok(
-    provisioned.body.devToken,
-    "Missing devToken. Set AUTH_DEV_EXPOSE_TOKENS=true in backend/.env.",
-  );
-  const ownerId = provisioned.body.owner.id;
-  createdUserIds.push(ownerId);
-  createdWorkspaceId = provisioned.body.workspace.id;
-  const firstActivationToken = provisioned.body.devToken;
-
-  const duplicate = await api("/admin/provisioning/owners", {
-    method: "POST",
-    token: adminSessionToken,
-    body: {
-      ownerName: "Duplicate Owner",
-      ownerEmail,
-      workspaceName: "Should Fail",
-      businessTimezone: "Europe/Madrid",
-    },
-  });
-  assert.equal(duplicate.status, 409);
-  step("owner provisioning, email normalisation, timezone check, and unique email 409");
-
-  // 4. Resend activation invalidates old token; activate with new token
-  const resent = await api("/admin/provisioning/owners/resend-activation", {
-    method: "POST",
-    token: adminSessionToken,
-    body: { ownerEmail },
-  });
-  assert.equal(resent.status, 200, JSON.stringify(resent.body));
-  const freshActivationToken = resent.body.devToken;
-  assert.ok(freshActivationToken && freshActivationToken !== firstActivationToken);
-
-  const staleActivate = await api("/auth/activate", {
-    method: "POST",
-    body: { token: firstActivationToken, password: ownerPassword },
-  });
-  assert.equal(staleActivate.status, 401);
-
-  const activated = await api("/auth/activate", {
-    method: "POST",
-    body: {
-      token: freshActivationToken,
-      password: ownerPassword,
-      deviceLabel: "smoke-owner",
-    },
-  });
-  assert.equal(activated.status, 200, JSON.stringify(activated.body));
-  assert.equal(activated.body.user.id, ownerId);
-  assert.equal(activated.body.user.accountStatus, "active");
-  assert.equal(activated.body.memberships[0].workspaceId, createdWorkspaceId);
-  assert.equal(activated.body.memberships[0].workspaceRole, "owner");
-  let ownerToken = activated.body.sessionToken;
-  step("resend activation invalidates old token and activates existing owner/workspace");
-
-  // 5. Role separation (admin blocked from workspace; owner blocked from provisioning)
   const adminBlocked = await api(`/workspace/${createdWorkspaceId}/memberships`, {
     token: adminSessionToken,
   });
   assert.equal(adminBlocked.status, 403);
+  step("technical_administrator denied from operational workspaces");
 
-  const ownerBlocked = await api("/admin/provisioning/owners", {
-    method: "POST",
-    token: ownerToken,
-    body: {
-      ownerName: "Nope",
-      ownerEmail: `nope-${runId}@olivetrack.es`,
-      workspaceName: "Nope",
-      businessTimezone: "Europe/Madrid",
-    },
-  });
-  assert.equal(ownerBlocked.status, 403);
-  step("technical_administrator and owner role isolation");
-
-  // 6. Seed Property and Worker directly in Postgres (no HTTP routes for them yet)
+  // 5. Seed Property and Worker directly in Postgres
   const property = await prisma.property.create({
     data: {
       workspaceId: createdWorkspaceId,
@@ -214,7 +212,7 @@ try {
   });
   step("seeded Property and Worker rows in Postgres");
 
-  // 7. Create & revoke a throwaway invite, then create & accept the real invite
+  // 6. Create & revoke a throwaway invite
   const throwawayInvite = await api(`/workspace/${createdWorkspaceId}/invitations`, {
     method: "POST",
     token: ownerToken,
@@ -230,8 +228,10 @@ try {
   );
   assert.equal(revokeInvite.status, 200);
   assert.equal(revokeInvite.body.invitationStatus, "revoked");
+  step("throwaway invitation create and revoke");
 
-  const invite = await api(`/workspace/${createdWorkspaceId}/invitations`, {
+  // 7. Duplicate invites (#1 cancelled by #2), resend rotates token, accept #2, replay 409
+  const invite1 = await api(`/workspace/${createdWorkspaceId}/invitations`, {
     method: "POST",
     token: ownerToken,
     body: {
@@ -242,13 +242,60 @@ try {
       },
     },
   });
-  assert.equal(invite.status, 201, JSON.stringify(invite.body));
-  assert.ok(invite.body.devToken);
+  assert.equal(invite1.status, 201, JSON.stringify(invite1.body));
+  assert.ok(invite1.body.devToken);
+
+  const invite2 = await api(`/workspace/${createdWorkspaceId}/invitations`, {
+    method: "POST",
+    token: ownerToken,
+    body: {
+      recipientEmail: managerEmail,
+      initialGrants: {
+        propertyGrants: [{ propertyId: property.id }],
+        workerIds: [worker.id],
+      },
+    },
+  });
+  assert.equal(invite2.status, 201, JSON.stringify(invite2.body));
+  assert.ok(invite2.body.devToken);
+
+  const inviteList = await api(`/workspace/${createdWorkspaceId}/invitations`, {
+    token: ownerToken,
+  });
+  assert.equal(inviteList.status, 200);
+  assert.equal(
+    inviteList.body.find((i) => i.id === invite1.body.id)?.invitationStatus,
+    "revoked",
+  );
+  assert.equal(
+    inviteList.body.find((i) => i.id === invite2.body.id)?.invitationStatus,
+    "pending",
+  );
+
+  const resendInvite2 = await api(
+    `/workspace/${createdWorkspaceId}/invitations/${invite2.body.id}/resend`,
+    { method: "POST", token: ownerToken },
+  );
+  assert.equal(resendInvite2.status, 200, JSON.stringify(resendInvite2.body));
+  assert.ok(
+    resendInvite2.body.devToken &&
+      resendInvite2.body.devToken !== invite2.body.devToken,
+  );
+
+  const staleInvite2 = await api("/workspace/invitations/accept", {
+    method: "POST",
+    body: {
+      token: invite2.body.devToken,
+      name: "Stale",
+      password: managerPassword,
+    },
+  });
+  assert.equal(staleInvite2.status, 401);
 
   const accepted = await api("/workspace/invitations/accept", {
     method: "POST",
     body: {
-      token: invite.body.devToken,
+      token: resendInvite2.body.devToken,
       name: "Smoke Manager",
       password: managerPassword,
       deviceLabel: "smoke-mgr",
@@ -270,7 +317,7 @@ try {
   const replayInvite = await api("/workspace/invitations/accept", {
     method: "POST",
     body: {
-      token: invite.body.devToken,
+      token: resendInvite2.body.devToken,
       name: "Replay",
       password: managerPassword,
     },
@@ -281,7 +328,7 @@ try {
     token: managerToken,
   });
   assert.equal(mgrOwnerRoute.status, 403);
-  step("invitation create/revoke/accept, replay 409, and manager owner-route 403");
+  step("duplicate invite cancellation, resend token rotation, accept, replay 409, and manager 403");
 
   // 8. AccessGrant constraints & WorkerAvailability toggles
   const dropInsurance = await api(
@@ -337,7 +384,13 @@ try {
   assert.equal(addWorker.status, 200);
   step("mandatory insurance lock, paired financial grants, and worker availability");
 
-  // 9. Membership revocation preserves User & audit FK
+  // 9. Membership revocation cancels any leftover pending invite & preserves User/audit FK
+  // Flip invite #1 back to pending directly in DB to prove revokeMembership itself cancels it.
+  await prisma.managerInvitation.update({
+    where: { id: invite1.body.id },
+    data: { invitationStatus: "pending" },
+  });
+
   const revoked = await api(
     `/workspace/${createdWorkspaceId}/memberships/${managerMembershipId}/revoke`,
     { method: "POST", token: ownerToken },
@@ -345,6 +398,19 @@ try {
   assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
   assert.equal(revoked.body.accessStatus, "revoked");
   assert.ok(revoked.body.revokedAt);
+
+  const invite1AfterRevoke = await prisma.managerInvitation.findUnique({
+    where: { id: invite1.body.id },
+    select: { invitationStatus: true },
+  });
+  assert.equal(invite1AfterRevoke?.invitationStatus, "revoked");
+
+  const bypassAttempt = await api("/workspace/invitations/accept", {
+    method: "POST",
+    token: managerToken,
+    body: { token: invite1.body.devToken },
+  });
+  assert.equal(bypassAttempt.status, 403);
 
   const mgrMeAfterRevoke = await api("/auth/me", { token: managerToken });
   assert.equal(mgrMeAfterRevoke.status, 200);
@@ -354,10 +420,10 @@ try {
   assert.ok(stillExistsUser);
   const stillHasAuthor = await prisma.property.findUnique({ where: { id: property.id } });
   assert.equal(stillHasAuthor.createdByUserId, ownerId);
-  step("membership revocation keeps User and createdByUserId intact");
+  step("revocation cancels pending invites, blocks stale invite reuse (403), and keeps audit FKs");
 
   // 10. BR-002 passive read vs. revalidation & clock rollback
-  const initialOfflineExpiry = activated.body.sessionValidation.offlineExpiresAt;
+  const initialOfflineExpiry = verified.body.sessionValidation.offlineExpiresAt;
   const meCheck = await api("/auth/me", { token: ownerToken });
   assert.equal(meCheck.status, 200);
   assert.equal(meCheck.body.sessionValidation.offlineExpiresAt, initialOfflineExpiry);

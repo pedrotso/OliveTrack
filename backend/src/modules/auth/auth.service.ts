@@ -2,14 +2,16 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  Injectable,
-  NotFoundException,
-  UnauthorizedException,
+  HttpException,
+  HttpStatus,
   Inject,
+  Injectable,
+  UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Prisma } from "@prisma/client";
 import type { z } from "zod";
+import { MailService } from "../../mail/mail.service";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   generateOpaqueToken,
@@ -18,13 +20,13 @@ import {
   verifyPassword,
 } from "./auth.crypto";
 import type {
-  activateOwnerSchema,
   loginSchema,
   passwordResetConfirmSchema,
   passwordResetRequestSchema,
-  provisionOwnerSchema,
-  resendActivationSchema,
+  registerOwnerSchema,
+  resendVerificationSchema,
   updatePasswordSchema,
+  verifyEmailSchema,
 } from "./auth.schemas";
 import {
   formatSessionValidation,
@@ -34,24 +36,36 @@ import {
   type AuthSessionResponse,
 } from "./auth.types";
 
-type ProvisionOwnerInput = z.infer<typeof provisionOwnerSchema>;
-type ActivateOwnerInput = z.infer<typeof activateOwnerSchema>;
-type ResendActivationInput = z.infer<typeof resendActivationSchema>;
+type RegisterOwnerInput = z.infer<typeof registerOwnerSchema>;
+type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
+type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;
 type LoginInput = z.infer<typeof loginSchema>;
 type PasswordResetRequestInput = z.infer<typeof passwordResetRequestSchema>;
 type PasswordResetConfirmInput = z.infer<typeof passwordResetConfirmSchema>;
 type UpdatePasswordInput = z.infer<typeof updatePasswordSchema>;
 
+type RateLimitBucket = {
+  count: number;
+  resetAt: number;
+};
+
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
+const REGISTRATION_MESSAGE =
+  "Registration received. Check your email to continue.";
+const GENERIC_VERIFICATION_MESSAGE =
+  "If a pending account matches that email, verification instructions have been issued.";
 const GENERIC_RESET_MESSAGE =
   "If an active account matches that email, password reset instructions have been issued.";
 
 @Injectable()
 export class AuthService {
+  private readonly failedLoginAttempts = new Map<string, RateLimitBucket>();
+
   constructor(
-  @Inject(PrismaService) private readonly prisma: PrismaService,
-  @Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(MailService) private readonly mail: MailService,
   ) {}
 
   private parsePositiveNumber(raw: string | undefined, fallback: number): number {
@@ -75,6 +89,15 @@ export class AuthService {
     );
   }
 
+  private computeOfflineExpiresAt(now: Date, sessionExpiresAt: Date): Date {
+    return new Date(
+      Math.min(
+        now.getTime() + this.getOfflineValidationTtlMs(),
+        sessionExpiresAt.getTime(),
+      ),
+    );
+  }
+
   private getActivationTokenTtlMs(): number {
     return (
       this.parsePositiveNumber(
@@ -91,6 +114,109 @@ export class AuthService {
         60,
       ) * MINUTE_MS
     );
+  }
+
+  private getLoginRateLimitMaxAttempts(): number {
+    return this.parsePositiveNumber(
+      this.config.get<string>("LOGIN_RATE_LIMIT_MAX_ATTEMPTS"),
+      5,
+    );
+  }
+
+  private getLoginRateLimitIpMaxAttempts(): number {
+    return this.parsePositiveNumber(
+      this.config.get<string>("LOGIN_RATE_LIMIT_IP_MAX_ATTEMPTS"),
+      20,
+    );
+  }
+
+  private getLoginRateLimitWindowMs(): number {
+    return (
+      this.parsePositiveNumber(
+        this.config.get<string>("LOGIN_RATE_LIMIT_WINDOW_MINUTES"),
+        15,
+      ) * MINUTE_MS
+    );
+  }
+
+  private getLoginRateLimitKeys(email: string, clientIp?: string) {
+    const keys = [
+      { key: `email:${email}`, max: this.getLoginRateLimitMaxAttempts() },
+    ];
+    const ip = clientIp?.trim();
+    if (ip) {
+      keys.push({
+        key: `ip:${ip}`,
+        max: this.getLoginRateLimitIpMaxAttempts(),
+      });
+    }
+    return keys;
+  }
+
+  private pruneExpiredRateLimits(nowMs: number): void {
+    if (this.failedLoginAttempts.size < 1000) return;
+    for (const [key, bucket] of this.failedLoginAttempts) {
+      if (bucket.resetAt <= nowMs) {
+        this.failedLoginAttempts.delete(key);
+      }
+    }
+  }
+
+  private consumeLoginRateLimit(
+    email: string,
+    clientIp: string | undefined,
+    nowMs: number,
+  ): void {
+    this.pruneExpiredRateLimits(nowMs);
+    const windowMs = this.getLoginRateLimitWindowMs();
+    const keys = this.getLoginRateLimitKeys(email, clientIp);
+
+    for (const { key, max } of keys) {
+      const existing = this.failedLoginAttempts.get(key);
+      if (existing && existing.resetAt > nowMs && existing.count >= max) {
+        const retryAfterSeconds = Math.max(
+          1,
+          Math.ceil((existing.resetAt - nowMs) / 1000),
+        );
+        throw new HttpException(
+          {
+            message: "Too many failed login attempts. Please try again later.",
+            retryAfterSeconds,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+
+    for (const { key } of keys) {
+      const existing = this.failedLoginAttempts.get(key);
+      if (!existing || existing.resetAt <= nowMs) {
+        this.failedLoginAttempts.set(key, {
+          count: 1,
+          resetAt: nowMs + windowMs,
+        });
+      } else {
+        existing.count += 1;
+      }
+    }
+  }
+
+  private releaseLoginRateLimit(
+    email: string,
+    clientIp: string | undefined,
+    nowMs: number,
+  ): void {
+    this.failedLoginAttempts.delete(`email:${email}`);
+    const ip = clientIp?.trim();
+    if (!ip) return;
+    const ipKey = `ip:${ip}`;
+    const bucket = this.failedLoginAttempts.get(ipKey);
+    if (!bucket) return;
+    if (bucket.resetAt <= nowMs || bucket.count <= 1) {
+      this.failedLoginAttempts.delete(ipKey);
+    } else {
+      bucket.count -= 1;
+    }
   }
 
   private shouldExposeDevTokens(): boolean {
@@ -194,79 +320,132 @@ export class AuthService {
     };
   }
 
-  async provisionOwner(adminUserId: string, input: ProvisionOwnerInput) {
+  /**
+   * Every outcome returns the same response, so it does not reveal whether an email exists (UC-01 A2).
+   * A pending registration is replaced, so nobody can block an address they do not control.
+   */
+  async registerOwner(input: RegisterOwnerInput) {
     const now = new Date();
+    const passwordHash = await hashPassword(input.password);
     const rawToken = generateOpaqueToken();
     const tokenHash = hashToken(rawToken);
     const expiresAt = new Date(now.getTime() + this.getActivationTokenTtlMs());
+    const response = {
+      message: REGISTRATION_MESSAGE,
+      verificationExpiresAt: expiresAt.toISOString(),
+    };
+
+    const existing = await this.prisma.user.findUnique({
+      where: { normalisedEmail: input.email },
+      include: {
+        workspaceMemberships: {
+          where: { workspaceRole: "owner", accessStatus: "pending" },
+        },
+      },
+    });
+    const pendingMembership = existing?.workspaceMemberships[0];
+
+    if (existing && (existing.accountStatus !== "pending" || !pendingMembership)) {
+      if (existing.accountStatus === "active") {
+        this.mail.sendAccountExists(input.email);
+      }
+      return response;
+    }
 
     try {
-      const created = await this.prisma.$transaction(async (tx) => {
-        const owner = await tx.user.create({
-          data: {
-            name: input.ownerName,
-            normalisedEmail: input.ownerEmail,
-            provisionedByAdminId: adminUserId,
-            accountStatus: "pending",
-            systemRole: "standard",
-          },
-        });
+      const stored = await this.prisma.$transaction(async (tx) => {
+        let userId: string;
 
-        const workspace = await tx.workspace.create({
-          data: {
-            name: input.workspaceName,
-            businessTimezone: input.businessTimezone,
-            status: "pending",
-          },
-        });
+        if (existing && pendingMembership) {
+          userId = existing.id;
+          // Conditional update: does nothing if the account was verified in the meantime.
+          const claimed = await tx.user.updateMany({
+            where: { id: userId, accountStatus: "pending" },
+            data: { name: input.name, revision: { increment: 1 } },
+          });
+          if (claimed.count !== 1) return false;
 
-        const membership = await tx.workspaceMembership.create({
-          data: {
-            workspaceId: workspace.id,
-            userId: owner.id,
-            workspaceRole: "owner",
-            accessStatus: "pending",
-          },
-        });
+          await tx.userCredential.upsert({
+            where: { userId },
+            create: { userId, passwordHash, passwordUpdatedAt: now },
+            update: { passwordHash, passwordUpdatedAt: now },
+          });
+          await tx.workspace.update({
+            where: { id: pendingMembership.workspaceId },
+            data: {
+              name: input.workspaceName,
+              businessTimezone: input.businessTimezone,
+              revision: { increment: 1 },
+            },
+          });
+          await tx.authChallenge.updateMany({
+            where: { userId, purpose: "email_verification", consumedAt: null },
+            data: { consumedAt: now },
+          });
+        } else {
+          const owner = await tx.user.create({
+            data: {
+              name: input.name,
+              normalisedEmail: input.email,
+              accountStatus: "pending",
+              systemRole: "standard",
+            },
+          });
+          userId = owner.id;
+          await tx.userCredential.create({
+            data: { userId, passwordHash, passwordUpdatedAt: now },
+          });
+          const workspace = await tx.workspace.create({
+            data: {
+              name: input.workspaceName,
+              businessTimezone: input.businessTimezone,
+              status: "pending",
+            },
+          });
+          await tx.workspaceMembership.create({
+            data: {
+              workspaceId: workspace.id,
+              userId,
+              workspaceRole: "owner",
+              accessStatus: "pending",
+            },
+          });
+        }
 
         await tx.authChallenge.create({
-          data: {
-            userId: owner.id,
-            purpose: "email_verification",
-            tokenHash,
-            expiresAt,
-          },
+          data: { userId, purpose: "email_verification", tokenHash, expiresAt },
         });
-
-        return { owner, workspace, membership };
+        return true;
       });
-
-      return {
-        owner: this.toUserSummary(created.owner),
-        workspace: {
-          id: created.workspace.id,
-          name: created.workspace.name,
-          businessTimezone: created.workspace.businessTimezone,
-          status: created.workspace.status,
-        },
-        membershipId: created.membership.id,
-        activationExpiresAt: expiresAt.toISOString(),
-        ...(this.shouldExposeDevTokens() ? { devToken: rawToken } : {}),
-      };
+      if (!stored) return response;
+      this.mail.sendVerification(input.email, rawToken);
     } catch (error) {
+      // Two simultaneous registrations: the other one won.
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2002"
       ) {
-        throw new ConflictException("An account with this email already exists.");
+        return response;
       }
       throw error;
     }
+
+    return {
+      ...response,
+      ...(this.shouldExposeDevTokens() ? { devToken: rawToken } : {}),
+    };
   }
 
-  async resendOwnerActivation(input: ResendActivationInput) {
+  async resendVerification(input: ResendVerificationInput) {
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + this.getActivationTokenTtlMs());
+    const response = {
+      message: GENERIC_VERIFICATION_MESSAGE,
+      verificationExpiresAt: expiresAt.toISOString(),
+    };
+
     const owner = await this.prisma.user.findUnique({
-      where: { normalisedEmail: input.ownerEmail },
+      where: { normalisedEmail: input.email },
       include: {
         workspaceMemberships: {
           where: { workspaceRole: "owner", accessStatus: "pending" },
@@ -274,22 +453,17 @@ export class AuthService {
       },
     });
 
-    if (!owner) {
-      throw new NotFoundException("Provisioned owner account not found.");
-    }
-
     if (
+      !owner ||
       owner.accountStatus !== "pending" ||
       owner.emailVerifiedAt !== null ||
       owner.workspaceMemberships.length === 0
     ) {
-      throw new ConflictException("This account does not have a pending owner activation.");
+      return response;
     }
 
-    const now = new Date();
     const rawToken = generateOpaqueToken();
     const tokenHash = hashToken(rawToken);
-    const expiresAt = new Date(now.getTime() + this.getActivationTokenTtlMs());
 
     await this.prisma.$transaction(async (tx) => {
       await tx.authChallenge.updateMany({
@@ -311,14 +485,15 @@ export class AuthService {
       });
     });
 
+    this.mail.sendVerification(input.email, rawToken);
+
     return {
-      message: "Activation challenge reissued.",
-      activationExpiresAt: expiresAt.toISOString(),
+      ...response,
       ...(this.shouldExposeDevTokens() ? { devToken: rawToken } : {}),
     };
   }
 
-  async activateOwner(input: ActivateOwnerInput): Promise<AuthSessionResponse> {
+  async verifyEmail(input: VerifyEmailInput): Promise<AuthSessionResponse> {
     const now = new Date();
     const challengeHash = hashToken(input.token);
 
@@ -327,6 +502,7 @@ export class AuthService {
       include: {
         user: {
           include: {
+            credential: true,
             workspaceMemberships: {
               where: { workspaceRole: "owner" },
             },
@@ -341,7 +517,7 @@ export class AuthService {
       challenge.consumedAt !== null ||
       challenge.expiresAt <= now
     ) {
-      throw new UnauthorizedException("Invalid or expired activation token.");
+      throw new UnauthorizedException("Invalid or expired verification token.");
     }
 
     if (challenge.user.accountStatus === "disabled") {
@@ -354,14 +530,26 @@ export class AuthService {
 
     const ownerMembership = challenge.user.workspaceMemberships[0];
     if (!ownerMembership) {
-      throw new ConflictException("No owner workspace is provisioned for this account.");
+      throw new ConflictException("No owner workspace is registered for this account.");
     }
 
-    const passwordHash = await hashPassword(input.password);
+    if (!challenge.user.credential) {
+      throw new ConflictException("No password credential found for this account.");
+    }
+
+    // Proves that whoever opened the link is also whoever chose the password.
+    const passwordMatches = await verifyPassword(
+      input.password,
+      challenge.user.credential.passwordHash,
+    );
+    if (!passwordMatches) {
+      throw new UnauthorizedException("Invalid verification details.");
+    }
+
     const rawSessionToken = generateOpaqueToken();
     const sessionTokenHash = hashToken(rawSessionToken);
     const expiresAt = new Date(now.getTime() + this.getSessionTtlMs());
-    const offlineExpiresAt = new Date(now.getTime() + this.getOfflineValidationTtlMs());
+    const offlineExpiresAt = this.computeOfflineExpiresAt(now, expiresAt);
 
     const { updatedUser, session } = await this.prisma.$transaction(async (tx) => {
       const consumed = await tx.authChallenge.updateMany({
@@ -374,7 +562,7 @@ export class AuthService {
       });
 
       if (consumed.count !== 1) {
-        throw new ConflictException("Activation token has already been used or expired.");
+        throw new ConflictException("Verification token has already been used or expired.");
       }
 
       await tx.authChallenge.updateMany({
@@ -386,23 +574,9 @@ export class AuthService {
         data: { consumedAt: now },
       });
 
-      await tx.userCredential.upsert({
-        where: { userId: challenge.userId },
-        create: {
-          userId: challenge.userId,
-          passwordHash,
-          passwordUpdatedAt: now,
-        },
-        update: {
-          passwordHash,
-          passwordUpdatedAt: now,
-        },
-      });
-
       const user = await tx.user.update({
         where: { id: challenge.userId },
         data: {
-          name: input.name ?? challenge.user.name,
           accountStatus: "active",
           emailVerifiedAt: now,
           revision: { increment: 1 },
@@ -455,7 +629,13 @@ export class AuthService {
     };
   }
 
-  async login(input: LoginInput): Promise<AuthSessionResponse> {
+  async login(
+    input: LoginInput,
+    clientIp?: string,
+  ): Promise<AuthSessionResponse> {
+    const nowMs = Date.now();
+    this.consumeLoginRateLimit(input.email, clientIp, nowMs);
+
     const user = await this.prisma.user.findUnique({
       where: { normalisedEmail: input.email },
       include: { credential: true },
@@ -473,6 +653,8 @@ export class AuthService {
       throw new UnauthorizedException("Invalid email or password.");
     }
 
+    this.releaseLoginRateLimit(input.email, clientIp, nowMs);
+
     if (user.accountStatus === "pending") {
       throw new ForbiddenException("Account activation is required before signing in.");
     }
@@ -489,7 +671,7 @@ export class AuthService {
     const rawSessionToken = generateOpaqueToken();
     const sessionTokenHash = hashToken(rawSessionToken);
     const expiresAt = new Date(now.getTime() + this.getSessionTtlMs());
-    const offlineExpiresAt = new Date(now.getTime() + this.getOfflineValidationTtlMs());
+    const offlineExpiresAt = this.computeOfflineExpiresAt(now, expiresAt);
 
     const session = await this.prisma.authSession.create({
       data: {
@@ -562,7 +744,10 @@ export class AuthService {
     }
 
     const now = new Date();
-    const offlineExpiresAt = new Date(now.getTime() + this.getOfflineValidationTtlMs());
+    const offlineExpiresAt = this.computeOfflineExpiresAt(
+      now,
+      auth.session.expiresAt,
+    );
 
     const updated = await this.prisma.authSession.updateMany({
       where: {
@@ -619,6 +804,8 @@ export class AuthService {
         },
       });
     });
+
+    this.mail.sendPasswordReset(input.email, rawToken);
 
     return {
       message: GENERIC_RESET_MESSAGE,

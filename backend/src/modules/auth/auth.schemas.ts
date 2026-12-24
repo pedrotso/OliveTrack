@@ -24,22 +24,42 @@ export const businessTimezoneSchema = z
 
 export const operationCodeSchema = z.enum(OPERATION_CODES);
 
-export const provisionOwnerSchema = z.object({
-  ownerName: z.string().trim().min(1).max(200),
-  ownerEmail: normalisedEmailSchema,
-  workspaceName: z.string().trim().min(1).max(200),
-  businessTimezone: businessTimezoneSchema,
+export const registerOwnerSchema = z.object({
+  name: z.string().trim().min(1, "Name is required.").max(160),
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email is required.")
+    .max(254)
+    .transform(normaliseEmail)
+    .pipe(z.email("Must be a valid email address.")),
+  password: z
+    .string()
+    .min(10, "Password must be at least 10 characters.")
+    .max(128),
+  workspaceName: z.string().trim().min(1, "Workspace name is required.").max(160),
+  businessTimezone: z
+    .string()
+    .trim()
+    .min(1, "Business timezone is required.")
+    .max(64)
+    .refine(isValidIanaTimezone, "Must be a valid IANA timezone identifier."),
 });
 
-export const activateOwnerSchema = z.object({
-  token: z.string().trim().min(16).max(512),
-  password: passwordSchema,
-  name: z.string().trim().min(1).max(200).optional(),
+export const verifyEmailSchema = z.object({
+  token: z.string().trim().min(16, "Invalid verification token.").max(256),
+  password: z.string().min(1).max(128),
   deviceLabel: z.string().trim().min(1).max(120).optional(),
 });
 
-export const resendActivationSchema = z.object({
-  ownerEmail: normalisedEmailSchema,
+export const resendVerificationSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email is required.")
+    .max(254)
+    .transform(normaliseEmail)
+    .pipe(z.email("Must be a valid email address.")),
 });
 
 export const loginSchema = z.object({

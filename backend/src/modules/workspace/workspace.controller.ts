@@ -54,6 +54,19 @@ export class WorkspaceController {
     return this.service.createInvitation(validWorkspaceId, req.auth.user.id, input);
   }
 
+  @Post(":workspaceId/invitations/:invitationId/resend")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AuthGuard, AccessPolicyGuard)
+  @RequireWorkspaceOwner()
+  resendInvitation(
+    @Param("workspaceId") workspaceId: string,
+    @Param("invitationId") invitationId: string,
+  ) {
+    const validWorkspaceId = this.service.parseUuidParam("workspaceId", workspaceId);
+    const validInvitationId = this.service.parseUuidParam("invitationId", invitationId);
+    return this.service.resendInvitation(validWorkspaceId, validInvitationId);
+  }
+
   @Get(":workspaceId/invitations")
   @UseGuards(AuthGuard, AccessPolicyGuard)
   @RequireWorkspaceOwner()

@@ -4,20 +4,22 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Inject,
   Patch,
   Post,
   Req,
   UseGuards,
-  Inject,
 } from "@nestjs/common";
 import { z } from "zod";
 import { AuthGuard } from "./auth.guards";
 import {
-  activateOwnerSchema,
   loginSchema,
   passwordResetConfirmSchema,
   passwordResetRequestSchema,
+  registerOwnerSchema,
+  resendVerificationSchema,
   updatePasswordSchema,
+  verifyEmailSchema,
 } from "./auth.schemas";
 import { AuthService } from "./auth.service";
 import type { AuthenticatedRequest } from "./auth.types";
@@ -27,22 +29,40 @@ const revalidateSchema = z.object({
   clientTime: z.string().trim().min(1).max(64).optional(),
 });
 
+type LoginRequest = {
+  ip?: string;
+  socket?: { remoteAddress?: string };
+};
+
 @Controller("auth")
 export class AuthController {
   constructor(@Inject(AuthService) readonly service: AuthService) {}
 
-  @Post("activate")
+  @Post("register")
+  registerOwner(@Body() body: unknown) {
+    const input = parseBody(registerOwnerSchema, body);
+    return this.service.registerOwner(input);
+  }
+
+  @Post("verify-email/resend")
   @HttpCode(HttpStatus.OK)
-  activateOwner(@Body() body: unknown) {
-    const input = parseBody(activateOwnerSchema, body);
-    return this.service.activateOwner(input);
+  resendVerification(@Body() body: unknown) {
+    const input = parseBody(resendVerificationSchema, body);
+    return this.service.resendVerification(input);
+  }
+
+  @Post("verify-email")
+  @HttpCode(HttpStatus.OK)
+  verifyEmail(@Body() body: unknown) {
+    const input = parseBody(verifyEmailSchema, body);
+    return this.service.verifyEmail(input);
   }
 
   @Post("login")
   @HttpCode(HttpStatus.OK)
-  login(@Body() body: unknown) {
+  login(@Body() body: unknown, @Req() req: LoginRequest) {
     const input = parseBody(loginSchema, body);
-    return this.service.login(input);
+    return this.service.login(input, req.ip ?? req.socket?.remoteAddress);
   }
 
   @Post("logout")
