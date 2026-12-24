@@ -328,7 +328,8 @@ BEGIN
             USING ERRCODE = '23514';
     END IF;
 
-    IF TG_TABLE_NAME = 'document_version' AND TG_OP = 'INSERT' AND NEW.origin_kind = 'generated' THEN
+    IF TG_TABLE_NAME = 'document_version' AND TG_OP = 'INSERT' THEN
+      IF NEW.origin_kind = 'generated' THEN
         SELECT dt.revision INTO v_template_revision
         FROM document_template dt
         WHERE dt.workspace_id = NEW.workspace_id
@@ -346,6 +347,7 @@ BEGIN
                 NEW.template_revision, v_template_revision
                 USING ERRCODE = '23514';
         END IF;
+      END IF;
     END IF;
 
     RETURN NEW;
