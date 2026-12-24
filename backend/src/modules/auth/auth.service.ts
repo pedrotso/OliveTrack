@@ -84,7 +84,7 @@ export class AuthService {
     return (
       this.parsePositiveNumber(
         this.config.get<string>("OFFLINE_VALIDATION_TTL_HOURS"),
-        168,
+        360,
       ) * HOUR_MS
     );
   }
