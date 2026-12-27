@@ -55,7 +55,9 @@ desktop.ini
 # Editors
 .vscode/*
 !.vscode/extensions.json
-!.vscode/settings.json
+# I don't know why we would want to be 
+# commiting this file but uncomment if necessary
+# !.vscode/settings.json 
 .idea/
 *.suo
 *.ntvs*
