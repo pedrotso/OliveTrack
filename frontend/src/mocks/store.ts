@@ -57,7 +57,7 @@ function dataset(): Promise<Dataset> {
   return mockState.dataset
 }
 
-async function collectionsFor(workspaceId: ID): Promise<Collections> {
+export async function collectionsFor(workspaceId: ID): Promise<Collections> {
   const data = await dataset()
   let collections = data.get(workspaceId)
   if (!collections) {

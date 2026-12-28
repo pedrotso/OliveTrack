@@ -2,6 +2,7 @@ import { useQueries, type UseQueryResult } from '@tanstack/react-query'
 import { CloudOff } from 'lucide-react'
 import { SyncStamp } from '../ui/SyncStamp'
 import { getRepository } from '../../data/repository'
+import { LOCAL_NETWORK_MODE } from '../../data/hooks'
 import { queryKeys } from '../../data/queryKeys'
 import { useSession } from '../../data/session'
 import type { EntityKind, SyncMeta } from '../../mocks/types'
@@ -67,6 +68,7 @@ export default function SyncSummary() {
   const { workspace, online } = useSession()
   const counts = useQueries({
     queries: syncedKinds.map((kind) => ({
+      networkMode: LOCAL_NETWORK_MODE,
       queryKey: queryKeys.list(workspace.id, kind),
       queryFn: async (): Promise<SyncMeta[]> => getRepository().list(workspace.id, kind),
     })),

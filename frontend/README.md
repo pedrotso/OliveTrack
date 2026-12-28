@@ -18,6 +18,15 @@ npm run test:pwa -w frontend
 
 Use the development server for UI changes. Use the production build for installation and offline verification because it generates the manifest and service worker.
 
+## Local offline store
+
+`src/offline` keeps prepared data and pending proposals in IndexedDB through Dexie, behind the same `DataRepository` the screens already use. See [the P3.3 note](../docs/p3.3-offline-storage.md) for tables, the operation envelope and how synchronisation uses it.
+
+```sh
+npm test -w frontend
+VITE_DEV_SESSION=authenticated VITE_DEV_LOCAL_STORE=true npm run dev -w frontend
+```
+
 ## Install and test on desktop
 
 After building the frontend, run `npm run preview -w frontend` and open `http://localhost:4173/` in Chrome or Edge. Use the browser’s installation option and open OliveTrack from its app icon. It should open in its own window.
