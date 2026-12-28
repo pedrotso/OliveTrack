@@ -51,7 +51,8 @@ Record only what was executed. RPO is measured from the start of the backup to t
 | Date | Environment | Data | Backup | Restore | Result |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-23 | Developer computer, Windows 11, Docker 29.10.2, PostgreSQL 16 | Synthetic: 43 tables (six migrations from PR 37, not yet in `main`), 200 PDF files, 190 MB | 21 s, 200 MB | 8 s for the data; 23 s until the API answered | The database copy and the digests of all 200 files were identical to the source. |
+| 2026-12-28 | Same computer, clean clone at `ac7b97a` | Synthetic: 47 tables (schema from `main`), 200 PDF files sent through the API, 190 MB, 100 of them linked to worker documents | 23 s, 200 MB | 14 s for the data; 39 s until the API answered; 48 s including the download of every file | The database copy was identical. All 200 files opened through the restored API with the original session and matched their digests. The 100 document versions kept their links. |
 
-In the same session, the restore refused a wrong passphrase and a database with data, and reported a file with one changed bit. The backup removed test archives aged 15 and 16 days and kept those aged 13 and 14.
+On 2026-12-23, the restore refused a wrong passphrase and a database with data, and reported a file with one changed bit. The backup removed test archives aged 15 and 16 days and kept those aged 13 and 14.
 
-This rehearsal shows that the procedure works. It does **not** prove the RTO of the real service: repeat it on the chosen host, with the final schema and document relationships, before going live (REL-04 e).
+These rehearsals show that the procedure works. They do **not** prove the RTO of the real service: repeat one on the chosen host before going live (REL-04 e).
