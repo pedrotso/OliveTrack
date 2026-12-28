@@ -1,1 +1,79 @@
 @import "tailwindcss";
+
+/* Design tokens approved in docs/design/mockups-p5.html. Use these utilities
+   (bg-olival-600, text-ink, font-display, rounded-control…) instead of raw colours. */
+@theme {
+  /* Primary: Olival (olive leaf) */
+  --color-olival-700: #2C3F1A;
+  --color-olival-600: #3B5323;
+  --color-olival-200: #CFD9BF;
+  --color-olival-100: #DFE6D3;
+  /* Secondary: Azeite (olive oil). Never used as a text colour. */
+  --color-azeite-500: #E2B33C;
+  --color-azeite-100: #FFF4D6;
+  --color-azeite-800: #6B5A1A;
+  /* Tertiary: Azeitona (ripe olive), for harvest quantities and transport. */
+  --color-azeitona-600: #5A2F55;
+  --color-azeitona-100: #F1E7EF;
+  /* Neutrals */
+  --color-ink: #22301C;
+  --color-muted: #5B6655;
+  --color-line: #D3D8CC;
+  --color-field: #9AA392;
+  --color-pedra: #F3F4EF;
+  --color-surface: #FFFFFF;
+  --color-disabled: #E6E8E2;
+  --color-disabled-ink: #7B8274;
+  /* States: always paired with an icon and text */
+  --color-ok: #2F6B3A;
+  --color-ok-bg: #E3F1E4;
+  --color-warn: #8A5A00;
+  --color-warn-bg: #FFF4D6;
+  --color-err: #B3261E;
+  --color-err-bg: #FBE9E7;
+  --color-info: #1D5F8A;
+  --color-info-bg: #E5F0F7;
+
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+
+  --radius-control: 12px;
+  --radius-card: 16px;
+  --radius-sheet: 24px;
+
+  /* Type scale (size / line height) */
+  --text-display: 34px;
+  --text-display--line-height: 38px;
+  --text-title: 28px;
+  --text-title--line-height: 32px;
+  --text-section: 22px;
+  --text-section--line-height: 28px;
+  --text-body: 17px;
+  --text-body--line-height: 26px;
+  --text-small: 15px;
+  --text-small--line-height: 22px;
+  --text-caption: 13px;
+  --text-caption--line-height: 18px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background-color: var(--color-pedra);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+  /* Double focus ring: ink inside, olive-oil gold outside, visible on any background. */
+  :focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--color-ink), 0 0 0 5px var(--color-azeite-500);
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}

@@ -6,7 +6,7 @@ async function bootstrap() {
   app.setGlobalPrefix("api");
   app.enableCors({
     origin: process.env.WEB_ORIGIN ?? "http://localhost:5173",
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   });
   app.enableShutdownHooks();
   await app.listen(Number(process.env.PORT ?? 3001));

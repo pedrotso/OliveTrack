@@ -1,0 +1,26 @@
+-- Development / disposable environments only. Drops every row introduced by this migration.
+BEGIN;
+DROP FUNCTION replace_source_attachment_file(UUID, UUID, UUID);
+DROP FUNCTION replace_document_version(UUID, UUID, UUID, UUID, document_origin, UUID, UUID, INTEGER, JSONB);
+DROP FUNCTION delete_unreferenced_stored_file(UUID, UUID);
+DROP TRIGGER stored_file_source_immutable ON stored_file;
+DROP FUNCTION protect_referenced_source_file();
+DROP TRIGGER document_version_snapshot_immutable ON document_version;
+DROP FUNCTION protect_document_version_snapshot();
+DROP TRIGGER source_attachment_file_check ON source_attachment;
+DROP TRIGGER document_rendition_file_check ON document_rendition;
+DROP TRIGGER worker_signature_file_check ON worker_signature;
+DROP TRIGGER document_template_file_check ON document_template;
+DROP TRIGGER document_version_source_check ON document_version;
+DROP FUNCTION validate_file_ready_and_digest();
+DROP TRIGGER document_worker_immutable ON document;
+DROP FUNCTION prevent_document_worker_change();
+DROP TABLE source_attachment;
+DROP TABLE document_rendition;
+DROP TABLE worker_signature;
+DROP TABLE document_version;
+DROP TABLE document_template;
+DROP TABLE document;
+DROP TABLE stored_file;
+DROP TYPE document_origin;
+COMMIT;

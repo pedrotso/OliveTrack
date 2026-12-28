@@ -1,0 +1,27 @@
+-- Development / disposable environments only. Drops every row introduced by this migration.
+BEGIN;
+DROP FUNCTION delete_delivery_if_unencumbered(UUID, UUID);
+DROP TRIGGER delivery_minimum_children_on_batch ON olive_batch;
+DROP TRIGGER delivery_minimum_children_on_transport ON transport_record;
+DROP TRIGGER delivery_minimum_children_on_delivery ON delivery;
+DROP FUNCTION check_delivery_minimum_children();
+DROP FUNCTION assert_delivery_minimum_children(UUID, UUID);
+DROP TRIGGER yield_analysis_parent_active ON yield_analysis;
+DROP TRIGGER weighing_ticket_parent_active ON weighing_ticket;
+DROP FUNCTION reject_result_on_cancelled_delivery();
+DROP TRIGGER olive_batch_coverage_check ON olive_batch;
+DROP FUNCTION validate_olive_batch_coverage();
+DROP TRIGGER transport_record_chronology ON transport_record;
+DROP FUNCTION validate_transport_chronology();
+DROP TRIGGER delivery_status_transition ON delivery;
+DROP FUNCTION validate_delivery_transition();
+DROP TABLE ticket_valuation;
+DROP TABLE yield_analysis;
+DROP TABLE ticket_adjustment;
+DROP TABLE weighing_ticket;
+DROP TABLE olive_batch;
+DROP TABLE transport_record;
+DROP TABLE delivery;
+DROP TYPE valuation_status;
+DROP TYPE delivery_status;
+COMMIT;

@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OliveTrack · Proposta de design P5</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ---------- Tokens (passam 1:1 para @theme no Tailwind 4) ---------- */
+:root {
+  /* Primária: Olival (folha de oliveira) */
+  --olival-700: #2C3F1A;
+  --olival-600: #3B5323;
+  --olival-100: #DFE6D3;
+  /* Secundária: Azeite */
+  --azeite-500: #E2B33C;
+  --azeite-100: #FFF4D6;
+  --azeite-800: #6B5A1A;
+  /* Terciária: Azeitona madura */
+  --azeitona-600: #5A2F55;
+  --azeitona-100: #F1E7EF;
+  /* Neutros */
+  --ink: #22301C;
+  --muted: #5B6655;
+  --line: #D3D8CC;
+  --pedra: #F3F4EF;
+  --surface: #FFFFFF;
+  /* Estados */
+  --ok: #2F6B3A;   --ok-bg: #E3F1E4;
+  --warn: #8A5A00; --warn-bg: #FFF4D6;
+  --err: #B3261E;  --err-bg: #FBE9E7;
+  --info: #1D5F8A; --info-bg: #E5F0F7;
+
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
+
+  --r-control: 12px;  /* botões e campos */
+  --r-card: 16px;     /* cartões */
+  --r-sheet: 24px;    /* folhas inferiores */
+  --focus: 0 0 0 2px var(--ink), 0 0 0 5px var(--azeite-500);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--pedra);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.55;
+}
+.doc { max-width: 1240px; margin: 0 auto; padding: 40px 24px 96px; }
+.doc > header { max-width: 70ch; margin-bottom: 48px; }
+.doc h1 { font-family: var(--font-display); font-weight: 700; font-size: 44px; line-height: 1.05; margin: 0 0 12px; }
+.doc h2 { font-family: var(--font-display); font-weight: 700; font-size: 30px; line-height: 1.15; margin: 0 0 6px; }
+.doc h3 { font-family: var(--font-display); font-weight: 600; font-size: 20px; margin: 28px 0 10px; }
+.lede { font-size: 19px; color: var(--muted); margin: 0; }
+.note { color: var(--muted); max-width: 72ch; margin: 0 0 20px; }
+.board { border-top: 2px solid var(--ink); padding-top: 24px; margin-top: 56px; }
+:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* ---------- Cores ---------- */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.swatch-group { background: var(--surface); border-radius: var(--r-card); overflow: hidden; border: 1px solid var(--line); }
+.swatch-main { height: 96px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: flex-end; }
+.swatch-main b { font-family: var(--font-display); font-size: 22px; font-weight: 700; }
+.swatch-row { display: flex; justify-content: space-between; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.swatch-row span:first-child { display: inline-flex; gap: 8px; align-items: center; }
+.chip-color { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(0,0,0,.15); }
+.swatch-role { padding: 10px 14px 14px; font-size: 14px; color: var(--muted); border-top: 1px solid var(--line); }
+.tabnum { font-variant-numeric: tabular-nums; }
+
+/* ---------- Tipografia ---------- */
+.type-scale { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
+.type-row { display: grid; grid-template-columns: 180px 1fr; gap: 16px; padding: 14px 18px; border-top: 1px solid var(--line); align-items: baseline; }
+.type-row:first-child { border-top: 0; }
+.type-meta { font-size: 13px; color: var(--muted); }
+.t-display { font-family: var(--font-display); font-weight: 700; font-size: 34px; line-height: 38px; }
+.t-h1 { font-family: var(--font-display); font-weight: 700; font-size: 28px; line-height: 32px; }
+.t-h2 { font-family: var(--font-display); font-weight: 600; font-size: 22px; line-height: 28px; }
+.t-h3 { font-family: var(--font-body); font-weight: 700; font-size: 18px; line-height: 24px; }
+.t-body { font-size: 17px; line-height: 26px; }
+.t-small { font-size: 15px; line-height: 22px; }
+.t-caption { font-size: 13px; line-height: 18px; color: var(--muted); }
+.t-num { font-family: var(--font-display); font-weight: 600; font-size: 28px; font-variant-numeric: tabular-nums; }
+
+/* ---------- Botões ---------- */
+.spec { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.spec-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 18px; }
+.spec-card h4 { margin: 0 0 4px; font-size: 16px; }
+.spec-card p { margin: 0 0 14px; font-size: 14px; color: var(--muted); }
+.stack { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.stack-full { display: flex; flex-direction: column; gap: 10px; }
+
+.btn {
+  font-family: var(--font-body); font-weight: 700; font-size: 17px;
+  min-height: 48px; padding: 0 20px; border-radius: var(--r-control);
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border: 2px solid transparent; cursor: pointer; text-decoration: none;
+}
+.btn svg { width: 20px; height: 20px; }
+.btn-lg { min-height: 56px; font-size: 18px; padding: 0 24px; }
+.btn-sm { min-height: 40px; font-size: 15px; padding: 0 14px; }
+.btn-block { width: 100%; }
+.btn-primary { background: var(--olival-600); color: #fff; }
+.btn-primary:hover, .btn-primary.is-pressed { background: var(--olival-700); }
+.btn-secondary { background: var(--olival-100); color: var(--olival-700); border-color: var(--olival-600); }
+.btn-secondary:hover, .btn-secondary.is-pressed { background: #CFD9BF; }
+.btn-tertiary { background: transparent; color: var(--olival-600); padding: 0 10px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+.btn-tertiary:hover { background: var(--olival-100); }
+.btn-danger { background: var(--surface); color: var(--err); border-color: var(--err); }
+.btn-danger-solid { background: var(--err); color: #fff; }
+.btn[disabled] { background: #E6E8E2; color: #7B8274; border-color: transparent; cursor: not-allowed; text-decoration: none; }
+.btn-icon { width: 48px; min-height: 48px; padding: 0; border-radius: var(--r-control); background: var(--surface); border: 2px solid var(--line); color: var(--ink); }
+.spinner { width: 18px; height: 18px; border-radius: 50%; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+/* ---------- Campos ---------- */
+.field { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.field label, .field .label { font-weight: 700; font-size: 15px; }
+.field .hint { font-size: 14px; color: var(--muted); }
+.input {
+  font: inherit; min-height: 52px; padding: 0 14px; border-radius: var(--r-control);
+  border: 2px solid #9AA392; background: var(--surface); color: var(--ink); width: 100%;
+}
+.input-wrap { position: relative; display: flex; }
+.input-wrap .unit { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); font-weight: 700; }
+.input-wrap .input { padding-right: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.field.has-error .input { border-color: var(--err); background: #FFFBFA; }
+.field .error { color: var(--err); font-size: 14px; font-weight: 700; display: flex; gap: 6px; align-items: flex-start; }
+.field .error svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
+select.input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%); background-position: calc(100% - 22px) 50%, calc(100% - 16px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }
+
+.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 2px solid var(--olival-600); border-radius: var(--r-control); overflow: hidden; }
+.segmented button { font: inherit; font-weight: 700; font-size: 15px; min-height: 48px; border: 0; background: var(--surface); color: var(--olival-700); display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
+.segmented button + button { border-left: 2px solid var(--olival-600); }
+.segmented button[aria-pressed="true"] { background: var(--olival-600); color: #fff; }
+.segmented button[aria-pressed="true"].is-absent { background: var(--ink); }
+.segmented svg { width: 18px; height: 18px; }
+
+.check { display: flex; gap: 12px; align-items: center; min-height: 48px; font-weight: 600; }
+.check .box { width: 26px; height: 26px; border-radius: 7px; border: 2px solid var(--olival-600); display: grid; place-items: center; background: var(--surface); flex: none; }
+.check .box.on { background: var(--olival-600); color: #fff; }
+.check .box svg { width: 18px; height: 18px; }
+
+/* ---------- Carimbos de sincronização (elemento distintivo) ---------- */
+.stamp { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 3px 10px 3px 8px; border-radius: 999px; border: 2px solid; white-space: nowrap; }
+.stamp svg { width: 15px; height: 15px; }
+.stamp-local { border-style: dashed; color: var(--warn); border-color: var(--warn); background: var(--warn-bg); }
+.stamp-sending { border-style: dashed; color: var(--info); border-color: var(--info); background: var(--info-bg); }
+.stamp-accepted { color: var(--ok); border-color: var(--ok); background: var(--ok-bg); }
+.stamp-review { color: var(--err); border-color: var(--err); background: var(--err-bg); }
+
+.record { background: var(--surface); border: 2px solid var(--line); border-radius: var(--r-card); padding: 14px 16px; }
+.record.is-local { border-style: dashed; border-color: var(--warn); }
+.record.is-review { border-color: var(--err); }
+
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; padding: 4px 10px; border-radius: 8px; }
+.status svg { width: 16px; height: 16px; }
+.status-planned { background: var(--surface); border: 2px solid var(--muted); color: var(--muted); }
+.status-progress { background: var(--azeite-500); color: var(--ink); }
+.status-closed { background: #E6E8E2; color: var(--muted); }
+.status-transport { background: var(--azeitona-100); color: var(--azeitona-600); }
+.status-delivered { background: var(--olival-100); color: var(--olival-700); }
+.status-cancelled { background: #E6E8E2; color: var(--muted); text-decoration: line-through; }
+
+/* ---------- Telemóveis ---------- */
+.phones { display: flex; gap: 28px; overflow-x: auto; padding: 8px 4px 24px; scroll-snap-type: x mandatory; }
+.phone-wrap { flex: none; scroll-snap-align: start; margin: 0; }
+.phone-wrap figcaption { margin-top: 12px; max-width: 360px; font-size: 14px; color: var(--muted); }
+.phone-wrap figcaption b { color: var(--ink); display: block; font-size: 16px; }
+.phone {
+  width: 360px; height: 760px; border-radius: 36px; border: 10px solid #1d241a; background: var(--pedra);
+  position: relative; overflow: hidden; display: flex; flex-direction: column; font-size: 16px;
+}
+.os-bar { height: 28px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 20px; font-size: 13px; font-weight: 700; background: var(--surface); }
+.appbar { background: var(--surface); padding: 6px 12px 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.appbar-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.campaign-switch { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; border: 0; background: none; padding: 0; font: inherit; color: var(--ink); text-align: left; }
+.campaign-switch b { font-family: var(--font-display); font-weight: 700; font-size: 21px; line-height: 1.1; }
+.campaign-switch small { display: block; font-size: 13px; color: var(--muted); }
+.campaign-switch svg { width: 20px; height: 20px; flex: none; }
+.screen { flex: 1; overflow: hidden; padding: 14px 14px 0; display: flex; flex-direction: column; gap: 12px; }
+.screen > * { flex-shrink: 0; }
+.screen-title { font-family: var(--font-display); font-weight: 700; font-size: 28px; line-height: 1.05; margin: 2px 0 0; }
+.screen-sub { margin: 0; color: var(--muted); font-size: 15px; }
+.offline-bar { display: flex; gap: 8px; align-items: center; background: var(--ink); color: #fff; font-size: 14px; padding: 8px 14px; flex: none; }
+.offline-bar svg { width: 18px; height: 18px; color: var(--azeite-500); }
+.progress { background: var(--surface); border-radius: var(--r-card); padding: 12px 14px; border: 1px solid var(--line); }
+.progress-top { display: flex; justify-content: space-between; align-items: baseline; }
+.progress-top b { font-family: var(--font-display); font-size: 26px; }
+.bar { height: 10px; border-radius: 999px; background: var(--olival-100); margin-top: 8px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--olival-600); border-radius: 999px; }
+.list-head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; }
+.list-head h3 { font-family: var(--font-display); font-weight: 700; font-size: 19px; margin: 0; }
+.worker-row { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.worker-id { display: flex; gap: 10px; align-items: center; }
+.avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--olival-100); color: var(--olival-700); display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none; }
+.worker-id .name { font-weight: 700; line-height: 1.2; }
+.worker-id .meta { font-size: 13px; color: var(--muted); }
+.dock { flex: none; padding: 10px 14px 12px; background: linear-gradient(to top, var(--pedra) 70%, rgba(243,244,239,0)); }
+.tabbar { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border-top: 1px solid var(--line); padding-bottom: 6px; }
+.tabbar a { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 58px; justify-content: center; font-size: 12px; font-weight: 700; color: var(--muted); text-decoration: none; position: relative; }
+.tabbar a svg { width: 24px; height: 24px; }
+.tabbar a[aria-current="page"] { color: var(--olival-700); }
+.tabbar a[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: 22%; right: 22%; height: 4px; border-radius: 0 0 4px 4px; background: var(--azeite-500); }
+.chips { display: flex; gap: 8px; overflow: hidden; }
+.chip { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 2px solid var(--line); background: var(--surface); font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
+.chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.delivery { display: flex; flex-direction: column; gap: 8px; }
+.delivery-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 8px; }
+.delivery-top b { font-size: 16px; }
+.delivery .kg { font-family: var(--font-display); font-weight: 700; font-size: 24px; color: var(--azeitona-600); font-variant-numeric: tabular-nums; }
+.delivery .kg.unknown { color: var(--muted); font-size: 17px; font-family: var(--font-body); }
+.delivery-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--muted); }
+.delivery-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.delivery-meta svg { width: 15px; height: 15px; }
+.fab { position: absolute; right: 16px; bottom: 82px; }
+.kv { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+.kv div { background: var(--surface); padding: 10px 12px; }
+.kv dt { font-size: 13px; color: var(--muted); }
+.kv dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 10px 12px; }
+.stat b { font-family: var(--font-display); font-size: 26px; display: block; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 13px; color: var(--muted); }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.day { display: flex; flex-direction: column; align-items: center; padding: 6px 0; border-radius: 10px; font-size: 12px; color: var(--muted); min-height: 56px; justify-content: center; border: 2px solid transparent; }
+.day b { font-size: 18px; color: var(--ink); font-family: var(--font-display); }
+.day.has-plan::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--olival-600); margin-top: 2px; }
+.day[aria-current="date"] { border-color: var(--olival-600); background: var(--surface); }
+.plan-area { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
+.plan-area header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.plan-area header b { display: flex; align-items: center; gap: 6px; }
+.plan-area header svg { width: 18px; height: 18px; color: var(--olival-600); }
+.plan-line { display: flex; justify-content: space-between; padding: 8px 12px; font-size: 15px; border-top: 1px solid var(--pedra); }
+.plan-line .missing { color: var(--warn); font-weight: 700; display: inline-flex; gap: 4px; align-items: center; }
+.plan-line .missing svg { width: 15px; height: 15px; }
+.form-scroll { display: flex; flex-direction: column; gap: 14px; }
+.fieldset-title { font-family: var(--font-display); font-weight: 700; font-size: 19px; margin: 4px 0 -4px; }
+.source-chip { display: flex; justify-content: space-between; align-items: center; background: var(--surface); border: 2px solid var(--olival-600); border-radius: var(--r-control); padding: 8px 8px 8px 12px; }
+.source-chip span small { display: block; font-size: 13px; color: var(--muted); }
+.dock-split { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+.sheet-demo { background: rgba(34,48,28,.45); border-radius: var(--r-card); padding-top: 60px; overflow: hidden; max-width: 360px; }
+.sheet { background: var(--surface); border-radius: var(--r-sheet) var(--r-sheet) 0 0; padding: 10px 16px 18px; }
+.sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 12px; }
+.sheet h4 { font-family: var(--font-display); font-size: 22px; margin: 0 0 4px; }
+.sheet p { margin: 0 0 14px; font-size: 15px; color: var(--muted); }
+.toast { display: flex; gap: 10px; align-items: center; background: var(--ink); color: #fff; border-radius: var(--r-control); padding: 12px 14px; font-size: 15px; max-width: 360px; }
+.toast svg { width: 20px; height: 20px; color: var(--azeite-500); flex: none; }
+.empty { text-align: center; padding: 24px 16px; background: var(--surface); border: 2px dashed var(--line); border-radius: var(--r-card); max-width: 360px; }
+.empty svg { width: 36px; height: 36px; color: var(--olival-600); }
+.empty h4 { font-family: var(--font-display); font-size: 20px; margin: 8px 0 4px; }
+.empty p { margin: 0 0 14px; font-size: 15px; color: var(--muted); }
+table.decisions { border-collapse: collapse; width: 100%; background: var(--surface); border-radius: var(--r-card); overflow: hidden; font-size: 15px; }
+table.decisions th, table.decisions td { text-align: left; padding: 10px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+table.decisions th { background: var(--olival-100); border-top: 0; }
+</style>
+</head>
+<body>
+
+<!-- Ícones (estilo Lucide; na implementação: lucide-react) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17h4V5H2v12h3"/><path d="M20 17h2v-3.34a4 4 0 0 0-1.17-2.83L19 9h-5v8h1"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-cloudoff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20"/><path d="M5.8 5.8A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 2.6-.8"/><path d="M21.5 15.4A4.5 4.5 0 0 0 17.5 10h-1.3A7 7 0 0 0 9.3 5.1"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  </defs>
+</svg>
+
+<main class="doc">
+  <header>
+    <h1>OliveTrack: proposta de design para o telemóvel</h1>
+    <p class="lede">Primeira versão para revisão (07/12/2026), feita para P5.1 e P5.2. Nada disto está ainda implementado na aplicação: depois de aprovado, os tokens passam para o Tailwind e os componentes para <code>frontend/src/components/ui</code>.</p>
+  </header>
+
+  <section class="board" aria-labelledby="s-dir">
+    <h2 id="s-dir">Direção</h2>
+    <p class="note">A aplicação é usada no olival, ao sol, com luvas e com rede intermitente. Por isso o desenho privilegia contraste alto, alvos grandes e uma distinção sempre visível entre o que ficou <em>guardado no telemóvel</em> e o que já foi <em>aceite</em> pelo servidor. As cores vêm do próprio olival: a folha (primária), o azeite (secundária) e a azeitona madura (terciária). O texto da interface fica em inglês, como pede o relatório (USA-06); datas DD/MM/AAAA, horas de 24 h e vírgula decimal.</p>
+    <table class="decisions">
+      <thead><tr><th>Decisão</th><th>Porquê</th><th>Requisito</th></tr></thead>
+      <tbody>
+        <tr><td>Alvos de toque de 48 px (56 px na ação principal do ecrã)</td><td>Luvas e uso em movimento; o mínimo do relatório é 44 px.</td><td>USA-07</td></tr>
+        <tr><td>Texto com contraste ≥ 7:1 nos fundos principais</td><td>Leitura ao sol; o mínimo é 4,5:1.</td><td>USA-07</td></tr>
+        <tr><td>Ação principal fixa na zona do polegar, acima da barra inferior</td><td>Uma mão ocupada; registo de grupo ao fim do dia.</td><td>USA-02</td></tr>
+        <tr><td>Estado local vs. aceite com forma (tracejado/contínuo), ícone e texto</td><td>Nunca só cor; confirmação local não é aceitação central.</td><td>USA-03, AOC-06</td></tr>
+        <tr><td>Layout de uma coluna, sem scroll horizontal a 360 px</td><td>Telemóveis pequenos e zoom a 200 %.</td><td>USA-08</td></tr>
+        <tr><td>Navegação inferior com 5 destinos, filtrados por permissão</td><td>Encontrar cada tarefa em menos de 30 s.</td><td>USA-01</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="board" aria-labelledby="s-cor">
+    <h2 id="s-cor">Cores</h2>
+    <p class="note">Cada cor tem um papel fixo. O contraste indicado é o do texto sobre essa cor (ou da cor sobre branco).</p>
+    <div class="swatches">
+      <div class="swatch-group">
+        <div class="swatch-main" style="background:var(--olival-600);color:#fff"><b>Olival</b><span>Primária · #3B5323</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#2C3F1A"></i>Pressionado</span><span class="tabnum">#2C3F1A</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#DFE6D3"></i>Contentor</span><span class="tabnum">#DFE6D3</span></div>
+        <div class="swatch-role">Ações principais, navegação ativa, entregas concluídas. Branco sobre Olival: 8,6:1.</div>
+      </div>
+      <div class="swatch-group">
+        <div class="swatch-main" style="background:var(--azeite-500);color:var(--ink)"><b>Azeite</b><span>Secundária · #E2B33C</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#FFF4D6"></i>Contentor</span><span class="tabnum">#FFF4D6</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#6B5A1A"></i>Texto no contentor</span><span class="tabnum">#6B5A1A</span></div>
+        <div class="swatch-role">Destaque: campanha em curso, separador ativo, anel de foco. Nunca como cor de texto. Tinta sobre Azeite: 7,1:1.</div>
+      </div>
+      <div class="swatch-group">
+        <div class="swatch-main" style="background:var(--azeitona-600);color:#fff"><b>Azeitona</b><span>Terciária · #5A2F55</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#F1E7EF"></i>Contentor</span><span class="tabnum">#F1E7EF</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#5A2F55"></i>Texto no contentor</span><span class="tabnum">8,8:1</span></div>
+        <div class="swatch-role">Dados da colheita: quilos, cargas, entregas em transporte. Separa números de produção das ações.</div>
+      </div>
+      <div class="swatch-group">
+        <div class="swatch-main" style="background:var(--pedra);color:var(--ink)"><b>Neutros</b><span>Pedra calcária · #F3F4EF</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#22301C"></i>Tinta (texto)</span><span class="tabnum">#22301C · 12,6:1</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#5B6655"></i>Texto secundário</span><span class="tabnum">#5B6655 · 5,5:1</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#D3D8CC"></i>Linhas</span><span class="tabnum">#D3D8CC</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#fff"></i>Superfície</span><span class="tabnum">#FFFFFF</span></div>
+      </div>
+      <div class="swatch-group">
+        <div class="swatch-main" style="background:#fff;color:var(--ink)"><b>Estados</b><span>Sempre com ícone e texto</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#2F6B3A"></i>Aceite</span><span class="tabnum">#2F6B3A / #E3F1E4</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#8A5A00"></i>Só no telemóvel</span><span class="tabnum">#8A5A00 / #FFF4D6</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#B3261E"></i>Erro / rever</span><span class="tabnum">#B3261E / #FBE9E7</span></div>
+        <div class="swatch-row"><span><i class="chip-color" style="background:#1D5F8A"></i>A enviar / info</span><span class="tabnum">#1D5F8A / #E5F0F7</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="board" aria-labelledby="s-tipo">
+    <h2 id="s-tipo">Tipografia</h2>
+    <p class="note"><b>Barlow Semi Condensed</b> para títulos e números: estreita como a sinalética de estrada em que se inspira, cabe mais informação numa linha de 360 px. <b>Atkinson Hyperlegible Next</b> para o texto: desenhada para distinguir letras parecidas (1/l/I, 0/O), útil ao sol. Corpo a 17 px. Números sempre tabulares para alinhar quilos e horas. Na implementação as fontes ficam no próprio bundle (<code>@fontsource</code>) para funcionarem offline.</p>
+    <div class="type-scale">
+      <div class="type-row"><span class="type-meta">Display · 34/38 · 700</span><span class="t-display">Harvest 2026</span></div>
+      <div class="type-row"><span class="type-meta">Título de ecrã · 28/32 · 700</span><span class="t-h1">Attendance for today</span></div>
+      <div class="type-row"><span class="type-meta">Secção · 22/28 · 600</span><span class="t-h2">Still to confirm</span></div>
+      <div class="type-row"><span class="type-meta">Subtítulo · 18/24 · 700</span><span class="t-h3">Maria Fernandes</span></div>
+      <div class="type-row"><span class="type-meta">Corpo · 17/26 · 400</span><span class="t-body">Workers marked present need a task and hours before you confirm the day.</span></div>
+      <div class="type-row"><span class="type-meta">Pequeno · 15/22 · 400</span><span class="t-small">Planned 08:00–17:00 with a 60 min break</span></div>
+      <div class="type-row"><span class="type-meta">Legenda · 13/18 · 400</span><span class="t-caption">Last synced 14/12/2026 at 07:42</span></div>
+      <div class="type-row"><span class="type-meta">Número · 28 · 600 tabular</span><span class="t-num">12 480,50 kg</span></div>
+    </div>
+  </section>
+
+  <section class="board" aria-labelledby="s-bot">
+    <h2 id="s-bot">Botões</h2>
+    <p class="note">Três níveis de ênfase. Regra: <b>um único botão primário por ecrã</b>. O secundário é para alternativas ao lado do primário; o terciário (texto sublinhado) para ações de baixo risco como cancelar ou ver mais. Ações destrutivas têm o seu próprio estilo e pedem sempre confirmação (USA-09).</p>
+    <div class="spec">
+      <div class="spec-card">
+        <h4>Primário</h4>
+        <p>Preenchido a Olival. Confirmar, guardar, registar.</p>
+        <div class="stack">
+          <button class="btn btn-primary">Confirm attendance</button>
+          <button class="btn btn-primary is-pressed">Pressionado</button>
+          <button class="btn btn-primary" aria-busy="true"><span class="spinner" aria-hidden="true"></span>Saving…</button>
+          <button class="btn btn-primary" disabled>Confirm attendance</button>
+        </div>
+      </div>
+      <div class="spec-card">
+        <h4>Secundário</h4>
+        <p>Tonal com contorno. Alternativa ao primário.</p>
+        <div class="stack">
+          <button class="btn btn-secondary"><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit plan</button>
+          <button class="btn btn-secondary is-pressed">Pressionado</button>
+          <button class="btn btn-secondary" disabled>Edit plan</button>
+        </div>
+      </div>
+      <div class="spec-card">
+        <h4>Terciário</h4>
+        <p>Só texto, sublinhado para não parecer etiqueta.</p>
+        <div class="stack">
+          <button class="btn btn-tertiary">Cancel</button>
+          <button class="btn btn-tertiary">View all deliveries</button>
+          <button class="btn btn-tertiary" disabled>Cancel</button>
+        </div>
+      </div>
+      <div class="spec-card">
+        <h4>Destrutivo</h4>
+        <p>Contorno vermelho; preenchido só no diálogo de confirmação.</p>
+        <div class="stack">
+          <button class="btn btn-danger">Cancel delivery</button>
+          <button class="btn btn-danger-solid">Yes, cancel delivery</button>
+        </div>
+      </div>
+      <div class="spec-card">
+        <h4>Tamanhos</h4>
+        <p>56 px na ação fixa do ecrã, 48 px por omissão, 40 px só em linha (com área de toque de 48 px).</p>
+        <div class="stack-full">
+          <button class="btn btn-primary btn-lg btn-block">Record actual work</button>
+          <div class="stack"><button class="btn btn-primary">Save</button><button class="btn btn-secondary btn-sm">Add break</button></div>
+        </div>
+      </div>
+      <div class="spec-card">
+        <h4>Ícone e foco</h4>
+        <p>Botão de ícone 48 px com nome acessível. Foco: anel duplo tinta + azeite, visível sobre qualquer fundo.</p>
+        <div class="stack">
+          <div style="display:flex;gap:10px">
+            <button class="btn btn-icon" aria-label="Back"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
+            <button class="btn btn-icon" aria-label="Search"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
+            <button class="btn btn-primary" style="box-shadow:var(--focus)">Com foco</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="board" aria-labelledby="s-campos">
+    <h2 id="s-campos">Campos</h2>
+    <p class="note">Etiqueta sempre visível por cima do campo (nada de placeholder como etiqueta). Teclados adequados: <code>inputmode="decimal"</code> para quilos, <code>type="time"</code> para horas. O erro diz o que corrigir e não apaga o resto do formulário.</p>
+    <div class="spec">
+      <div class="spec-card stack-full">
+        <div class="field"><label for="f1">Vehicle</label><input id="f1" class="input" value="Tractor with trailer · 12-AB-34"></div>
+        <div class="field"><label for="f2">Destination</label><select id="f2" class="input"><option>Cooperativa del Olivar</option></select></div>
+      </div>
+      <div class="spec-card stack-full">
+        <div class="field"><label for="f3">Assigned weight</label><div class="input-wrap"><input id="f3" class="input" inputmode="decimal" value="4 215,50"><span class="unit">kg</span></div><span class="hint">As printed on the ticket (KILOS ASIGNADOS)</span></div>
+        <div class="field has-error"><label for="f4">Arrival time</label><input id="f4" class="input" value="06:40"><span class="error"><svg aria-hidden="true"><use href="#i-alert"/></svg>Arrival must be after departure (07:15).</span></div>
+      </div>
+      <div class="spec-card stack-full">
+        <div class="field"><span class="label">Attendance</span>
+          <div class="segmented" role="group" aria-label="Attendance">
+            <button aria-pressed="true"><svg aria-hidden="true"><use href="#i-check"/></svg>Present</button>
+            <button aria-pressed="false"><svg aria-hidden="true"><use href="#i-x"/></svg>Absent</button>
+          </div>
+        </div>
+        <div class="field"><span class="label">Collection</span>
+          <div class="segmented" role="group" aria-label="Collection"><button aria-pressed="false">Tree</button><button aria-pressed="true">Ground</button><button aria-pressed="false">Mixed</button></div>
+        </div>
+        <div class="check"><span class="box on"><svg aria-hidden="true"><use href="#i-check"/></svg></span>Same hours for everyone</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="board" aria-labelledby="s-est">
+    <h2 id="s-est">Estados e carimbos de sincronização</h2>
+    <p class="note">É o elemento mais característico da aplicação. Um registo que só existe no telemóvel tem <b>contorno tracejado</b>; quando o servidor o aceita, o contorno fica <b>contínuo</b>. A forma muda, não só a cor, e o texto diz sempre o estado. Os estados de campanha e de entrega usam outra forma (etiqueta quadrada) para não se confundirem com a sincronização.</p>
+    <div class="spec">
+      <div class="spec-card">
+        <h4>Sincronização</h4>
+        <p>Carimbo redondo, sempre no canto do registo.</p>
+        <div class="stack">
+          <span class="stamp stamp-local"><svg aria-hidden="true"><use href="#i-phone"/></svg>Saved on this phone</span>
+          <span class="stamp stamp-sending"><svg aria-hidden="true"><use href="#i-sync"/></svg>Sending</span>
+          <span class="stamp stamp-accepted"><svg aria-hidden="true"><use href="#i-check"/></svg>Accepted</span>
+          <span class="stamp stamp-review"><svg aria-hidden="true"><use href="#i-alert"/></svg>Needs review</span>
+        </div>
+      </div>
+      <div class="spec-card">
+        <h4>Campanha</h4>
+        <p>Planned → In progress → Closed.</p>
+        <div class="stack">
+          <span class="status status-planned"><svg aria-hidden="true"><use href="#i-cal"/></svg>Planned</span>
+          <span class="status status-progress"><svg aria-hidden="true"><use href="#i-leaf"/></svg>In progress</span>
+          <span class="status status-closed"><svg aria-hidden="true"><use href="#i-lock"/></svg>Closed</span>
+        </div>
+      </div>
+      <div class="spec-card">
+        <h4>Entrega</h4>
+        <p>Só Delivered conta para os totais (BR-038).</p>
+        <div class="stack">
+          <span class="status status-transport"><svg aria-hidden="true"><use href="#i-truck"/></svg>In transport</span>
+          <span class="status status-delivered"><svg aria-hidden="true"><use href="#i-check"/></svg>Delivered</span>
+          <span class="status status-cancelled"><svg aria-hidden="true"><use href="#i-x"/></svg>Cancelled</span>
+        </div>
+      </div>
+      <div class="spec-card stack-full">
+        <h4>Registo local vs. aceite</h4>
+        <div class="record is-local"><div class="delivery-top"><b>Trip 3 · 11:20</b><span class="stamp stamp-local"><svg aria-hidden="true"><use href="#i-phone"/></svg>Saved on this phone</span></div></div>
+        <div class="record"><div class="delivery-top"><b>Trip 2 · 09:05</b><span class="stamp stamp-accepted"><svg aria-hidden="true"><use href="#i-check"/></svg>Accepted</span></div></div>
+        <div class="record is-review"><div class="delivery-top"><b>Trip 1 · 07:15</b><span class="stamp stamp-review"><svg aria-hidden="true"><use href="#i-alert"/></svg>Needs review</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="board" aria-labelledby="s-comp">
+    <h2 id="s-comp">Folhas, avisos e ecrãs vazios</h2>
+    <p class="note">Escolhas rápidas (campanha, trabalhador, propriedade) abrem numa folha inferior, ao alcance do polegar. Confirmações de ações destrutivas também, com a consequência escrita. O ecrã vazio diz o que fazer a seguir.</p>
+    <div class="spec">
+      <div class="sheet-demo">
+        <div class="sheet" role="dialog" aria-label="Cancel delivery">
+          <div class="grab"></div>
+          <h4>Cancel trip 3?</h4>
+          <p>The trip stays in the list as cancelled and stops counting towards campaign totals. You can't undo this here.</p>
+          <div class="stack-full"><button class="btn btn-danger-solid btn-block">Yes, cancel trip</button><button class="btn btn-tertiary btn-block">Keep trip</button></div>
+        </div>
+      </div>
+      <div class="stack-full" style="max-width:360px">
+        <div class="toast" role="status"><svg aria-hidden="true"><use href="#i-phone"/></svg>Attendance saved on this phone. It will be sent when you're back online.</div>
+        <div class="empty">
+          <svg aria-hidden="true"><use href="#i-cal"/></svg>
+          <h4>No plan for 15/12</h4>
+          <p>Plan who works where, or record the day directly without a plan.</p>
+          <button class="btn btn-primary">Plan this day</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="board" aria-labelledby="s-ecras">
+    <h2 id="s-ecras">Esqueletos de ecrã</h2>
+    <p class="note">Estrutura comum: barra do sistema, barra superior com o seletor de campanha, conteúdo numa coluna, ação principal fixa e barra de navegação. Dados fictícios. Desliza para o lado para ver os cinco.</p>
+    <div class="phones">
+
+      <!-- 1. Today -->
+      <figure class="phone-wrap">
+        <div class="phone">
+          <div class="os-bar"><span class="tabnum">07:58</span><span>4G</span></div>
+          <div class="appbar"><div class="appbar-top">
+            <button class="campaign-switch"><span><b>Harvest 2026</b><small>North grove · In progress</small></span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+            <span class="stamp stamp-local"><svg aria-hidden="true"><use href="#i-phone"/></svg>3 to send</span>
+          </div></div>
+          <div class="offline-bar"><svg aria-hidden="true"><use href="#i-cloudoff"/></svg>Offline. Your entries are kept on this phone.</div>
+          <div class="screen">
+            <div><p class="screen-sub">Monday 14/12/2026</p><h2 class="screen-title">Today</h2></div>
+            <div class="progress">
+              <div class="progress-top"><span>Attendance confirmed</span><b class="tabnum">18 / 25</b></div>
+              <div class="bar"><i style="width:72%"></i></div>
+            </div>
+            <div class="list-head"><h3>Still to confirm (7)</h3><button class="btn btn-tertiary btn-sm">All present</button></div>
+            <div class="worker-row">
+              <div class="worker-id"><span class="avatar">MF</span><span><span class="name">Maria Fernandes</span><br><span class="meta">Planned · Parcel 2 · 08:00–17:00</span></span></div>
+              <div class="segmented" role="group" aria-label="Maria Fernandes attendance"><button aria-pressed="false"><svg aria-hidden="true"><use href="#i-check"/></svg>Present</button><button aria-pressed="false"><svg aria-hidden="true"><use href="#i-x"/></svg>Absent</button></div>
+            </div>
+            <div class="worker-row">
+              <div class="worker-id"><span class="avatar">JR</span><span><span class="name">João Ribeiro</span><br><span class="meta">Planned · Parcel 2 · machinery</span></span></div>
+              <div class="segmented" role="group" aria-label="João Ribeiro attendance"><button aria-pressed="true"><svg aria-hidden="true"><use href="#i-check"/></svg>Present</button><button aria-pressed="false"><svg aria-hidden="true"><use href="#i-x"/></svg>Absent</button></div>
+            </div>
+          </div>
+          <div class="dock"><button class="btn btn-primary btn-lg btn-block">Record actual work</button></div>
+          <nav class="tabbar" aria-label="Main">
+            <a href="#" aria-current="page"><svg aria-hidden="true"><use href="#i-sun"/></svg>Today</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-cal"/></svg>Plan</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-truck"/></svg>Deliveries</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-users"/></svg>Workers</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-grid"/></svg>More</a>
+          </nav>
+        </div>
+        <figcaption><b>Today (P5.2, UC-10)</b>Ecrã inicial. Presenças pendentes com Present/Absent direto; a ação fixa leva ao registo de trabalho real.</figcaption>
+      </figure>
+
+      <!-- 2. Schedule -->
+      <figure class="phone-wrap">
+        <div class="phone">
+          <div class="os-bar"><span class="tabnum">18:30</span><span>Wi-Fi</span></div>
+          <div class="appbar"><div class="appbar-top">
+            <button class="campaign-switch"><span><b>Harvest 2026</b><small>North grove · In progress</small></span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+            <span class="stamp stamp-accepted"><svg aria-hidden="true"><use href="#i-check"/></svg>Up to date</span>
+          </div></div>
+          <div class="screen">
+            <h2 class="screen-title">Schedule</h2>
+            <div class="week" role="group" aria-label="Week of 14/12/2026">
+              <span class="day has-plan">Mon<b>14</b></span>
+              <span class="day has-plan" aria-current="date">Tue<b>15</b></span>
+              <span class="day has-plan">Wed<b>16</b></span>
+              <span class="day">Thu<b>17</b></span>
+              <span class="day">Fri<b>18</b></span>
+              <span class="day">Sat<b>19</b></span>
+              <span class="day">Sun<b>20</b></span>
+            </div>
+            <div class="list-head"><h3>Tuesday 15/12 · 22 workers</h3></div>
+            <div class="plan-area">
+              <header><b><svg aria-hidden="true"><use href="#i-pin"/></svg>Parcel 2 · Cerro Alto</b><span class="t-caption">14 workers</span></header>
+              <div class="plan-line"><span>Harvesting</span><span class="tabnum">08:00–17:00</span></div>
+              <div class="plan-line"><span>Machinery · 2 workers</span><span class="missing"><svg aria-hidden="true"><use href="#i-alert"/></svg>Hours missing</span></div>
+            </div>
+            <div class="plan-area">
+              <header><b><svg aria-hidden="true"><use href="#i-pin"/></svg>Whole property · Los Llanos</b><span class="t-caption">8 workers</span></header>
+              <div class="plan-line"><span>Harvesting</span><span class="tabnum">07:30–16:30</span></div>
+            </div>
+          </div>
+          <div class="dock dock-split"><button class="btn btn-secondary btn-lg">Copy day</button><button class="btn btn-primary btn-lg">Plan work</button></div>
+          <nav class="tabbar" aria-label="Main">
+            <a href="#"><svg aria-hidden="true"><use href="#i-sun"/></svg>Today</a>
+            <a href="#" aria-current="page"><svg aria-hidden="true"><use href="#i-cal"/></svg>Plan</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-truck"/></svg>Deliveries</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-users"/></svg>Workers</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-grid"/></svg>More</a>
+          </nav>
+        </div>
+        <figcaption><b>Schedule (P5.1, UC-08/09)</b>Semana no topo, plano do dia agrupado por área. Informação em falta é assinalada com ícone e texto, não só cor.</figcaption>
+      </figure>
+
+      <!-- 3. Campaign detail -->
+      <figure class="phone-wrap">
+        <div class="phone">
+          <div class="os-bar"><span class="tabnum">10:12</span><span>4G</span></div>
+          <div class="appbar"><div class="appbar-top">
+            <button class="btn btn-icon" aria-label="Back" style="border:0"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
+            <span style="flex:1;font-weight:700">Campaign</span>
+            <button class="btn btn-icon" aria-label="Edit campaign" style="border:0"><svg aria-hidden="true"><use href="#i-edit"/></svg></button>
+          </div></div>
+          <div class="screen">
+            <div><span class="status status-progress"><svg aria-hidden="true"><use href="#i-leaf"/></svg>In progress</span><h2 class="screen-title" style="margin-top:8px">Harvest 2026 · North grove</h2></div>
+            <dl class="kv">
+              <div><dt>Planned start</dt><dd>10/11/2026</dd></div>
+              <div><dt>Actual start</dt><dd>12/11/2026</dd></div>
+              <div><dt>Planned end</dt><dd>20/01/2027</dd></div>
+              <div><dt>Actual end</dt><dd>Not closed</dd></div>
+            </dl>
+            <div class="stat-row">
+              <div class="stat"><b>14</b><span>Deliveries counted</span></div>
+              <div class="stat"><b style="color:var(--azeitona-600)">58 310</b><span>kg assigned</span></div>
+            </div>
+            <div class="list-head"><h3>Coverage</h3><button class="btn btn-tertiary btn-sm">Change</button></div>
+            <div class="plan-area">
+              <div class="plan-line" style="border-top:0"><span>Cerro Alto · Parcels 1, 2</span><svg aria-hidden="true" width="20" height="20"><use href="#i-right"/></svg></div>
+              <div class="plan-line"><span>Los Llanos · whole property</span><svg aria-hidden="true" width="20" height="20"><use href="#i-right"/></svg></div>
+            </div>
+          </div>
+          <div class="dock dock-split"><button class="btn btn-tertiary btn-lg">Close</button><button class="btn btn-primary btn-lg">Open today's work</button></div>
+          <nav class="tabbar" aria-label="Main">
+            <a href="#"><svg aria-hidden="true"><use href="#i-sun"/></svg>Today</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-cal"/></svg>Plan</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-truck"/></svg>Deliveries</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-users"/></svg>Workers</a>
+            <a href="#" aria-current="page"><svg aria-hidden="true"><use href="#i-grid"/></svg>More</a>
+          </nav>
+        </div>
+        <figcaption><b>Campaign detail (P5.1, UC-06)</b>Estado, datas planeadas lado a lado com as reais, totais só de entregas Delivered, cobertura por propriedade/parcela.</figcaption>
+      </figure>
+
+      <!-- 4. Deliveries -->
+      <figure class="phone-wrap">
+        <div class="phone">
+          <div class="os-bar"><span class="tabnum">12:40</span><span>4G</span></div>
+          <div class="appbar"><div class="appbar-top">
+            <button class="campaign-switch"><span><b>Harvest 2026</b><small>North grove · In progress</small></span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+            <span class="stamp stamp-local"><svg aria-hidden="true"><use href="#i-phone"/></svg>1 to send</span>
+          </div></div>
+          <div class="screen">
+            <h2 class="screen-title">Deliveries</h2>
+            <div class="chips" role="group" aria-label="Filter"><button class="chip" aria-pressed="true">Today</button><button class="chip" aria-pressed="false">In transport</button><button class="chip" aria-pressed="false">Delivered</button></div>
+            <article class="record is-local delivery">
+              <div class="delivery-top"><b>Trip 3 · left 11:20</b><span class="status status-transport"><svg aria-hidden="true"><use href="#i-truck"/></svg>In transport</span></div>
+              <div class="delivery-meta"><span><svg aria-hidden="true"><use href="#i-users"/></svg>António Gil</span><span>12-AB-34</span></div>
+              <div class="delivery-top"><span class="kg unknown">Weight not yet known</span><span class="stamp stamp-local"><svg aria-hidden="true"><use href="#i-phone"/></svg>Saved on this phone</span></div>
+            </article>
+            <article class="record delivery">
+              <div class="delivery-top"><b>Trip 2 · arrived 10:05</b><span class="status status-delivered"><svg aria-hidden="true"><use href="#i-check"/></svg>Delivered</span></div>
+              <div class="delivery-meta"><span><svg aria-hidden="true"><use href="#i-users"/></svg>António Gil</span><span>Ticket 18 442</span></div>
+              <div class="delivery-top"><span class="kg">4 215,50 kg</span><span class="stamp stamp-accepted"><svg aria-hidden="true"><use href="#i-check"/></svg>Accepted</span></div>
+            </article>
+          </div>
+          <button class="btn btn-primary btn-lg fab"><svg aria-hidden="true"><use href="#i-plus"/></svg>Register trip</button>
+          <nav class="tabbar" aria-label="Main" style="margin-top:auto">
+            <a href="#"><svg aria-hidden="true"><use href="#i-sun"/></svg>Today</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-cal"/></svg>Plan</a>
+            <a href="#" aria-current="page"><svg aria-hidden="true"><use href="#i-truck"/></svg>Deliveries</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-users"/></svg>Workers</a>
+            <a href="#"><svg aria-hidden="true"><use href="#i-grid"/></svg>More</a>
+          </nav>
+        </div>
+        <figcaption><b>Deliveries (P5.2, UC-15)</b>Cada viagem mostra estado da entrega e estado de sincronização em separado. Peso desconhecido aparece como tal, nunca como zero.</figcaption>
+      </figure>
+
+      <!-- 5. Register trip -->
+      <figure class="phone-wrap">
+        <div class="phone">
+          <div class="os-bar"><span class="tabnum">11:18</span><span>4G</span></div>
+          <div class="appbar"><div class="appbar-top">
+            <button class="btn btn-icon" aria-label="Close" style="border:0"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+            <span style="flex:1;font-weight:700">Register trip</span>
+          </div></div>
+          <div class="screen form-scroll">
+            <p class="fieldset-title">Where the olives came from</p>
+            <div class="source-chip"><span>Cerro Alto · Parcel 2<small>Picual · ground</small></span><button class="btn btn-icon" aria-label="Remove source" style="border:0;width:44px;min-height:44px"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
+            <button class="btn btn-secondary btn-sm" style="align-self:flex-start"><svg aria-hidden="true"><use href="#i-plus"/></svg>Add source</button>
+            <p class="fieldset-title">Transport</p>
+            <div class="field"><label for="d1">Driver</label><select id="d1" class="input"><option>António Gil</option></select></div>
+            <div class="field"><label for="d2">Departure time</label><input id="d2" class="input tabnum" value="11:20"></div>
+          </div>
+          <div class="dock dock-split" style="border-top:1px solid var(--line);background:var(--surface)"><button class="btn btn-tertiary btn-lg">Cancel</button><button class="btn btn-primary btn-lg">Save trip</button></div>
+        </div>
+        <figcaption><b>Register trip (P5.2, UC-15)</b>Formulário em ecrã inteiro, sem barra de navegação. Agrupado pela ordem em que as coisas acontecem no campo; guardar fica sempre visível.</figcaption>
+      </figure>
+
+    </div>
+  </section>
+</main>
+</body>
+</html>
