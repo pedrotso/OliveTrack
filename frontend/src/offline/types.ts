@@ -110,6 +110,8 @@ export class LocalStoreError extends Error {
   }
 }
 
+export const FAILED_STATES: readonly OutboxState[] = ['rejected', 'conflicted']
+
 export const ACTIVE_STATES: readonly OutboxState[] = ['pending', 'synchronising', 'transmission_failed', 'outcome_uncertain']
 
 export type { SyncState }

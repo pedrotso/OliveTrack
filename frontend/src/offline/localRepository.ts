@@ -3,7 +3,10 @@ import type { EntityKind, EntityMap, ID } from '../mocks/types'
 import { openLocalDatabase, type LocalDatabase } from './db'
 import { readFile } from './files'
 import { touchActive, toStoreError } from './meta'
+import { cleanupLocalStore } from './prepared'
 import { removeProposal, saveProposal, type WriteContext } from './proposals'
+
+const ACTIVITY_INTERVAL_MS = 60 * 60 * 1000
 
 export interface LocalRepositoryOptions {
   userId: ID
@@ -21,15 +24,26 @@ export function createLocalRepository(options: LocalRepositoryOptions): LocalRep
   const createId = options.createId ?? (() => crypto.randomUUID())
   const opened = new Map<ID, Promise<LocalDatabase>>()
 
+  const lastRecorded = new Map<ID, number>()
+
+  async function recordActivity(database: LocalDatabase, workspaceId: ID): Promise<void> {
+    const current = now()
+    const previous = lastRecorded.get(workspaceId)
+    if (previous !== undefined && current.getTime() - previous < ACTIVITY_INTERVAL_MS) return
+    await cleanupLocalStore(database, current)
+    await touchActive(database, current)
+    lastRecorded.set(workspaceId, current.getTime())
+  }
+
   async function open(workspaceId: ID): Promise<LocalDatabase> {
     const database = openLocalDatabase(options.userId, workspaceId)
     await database.open()
-    await touchActive(database, now())
+    await recordActivity(database, workspaceId)
     if (options.onOpen) await options.onOpen(database, workspaceId)
     return database
   }
 
-  function database(workspaceId: ID): Promise<LocalDatabase> {
+  async function database(workspaceId: ID): Promise<LocalDatabase> {
     let promise = opened.get(workspaceId)
     if (!promise) {
       promise = open(workspaceId).catch((error: unknown) => {
@@ -38,7 +52,9 @@ export function createLocalRepository(options: LocalRepositoryOptions): LocalRep
       })
       opened.set(workspaceId, promise)
     }
-    return promise
+    const opening = await promise
+    await recordActivity(opening, workspaceId)
+    return opening
   }
 
   const objectUrls = new Map<ID, string>()
