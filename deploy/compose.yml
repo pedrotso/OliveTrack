@@ -49,6 +49,8 @@ services:
       <<: *db-env
       PORT: "3001"
       WEB_ORIGIN: ${WEB_ORIGIN:?Set WEB_ORIGIN in deploy/.env}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-OliveTrack <no-reply@olivetrack.local>}
       FILE_STORAGE_DRIVER: local
       FILE_STORAGE_DIR: /data/files
     volumes: [files:/data/files]

@@ -37,9 +37,9 @@ class TrackingRepository extends InMemoryStoredFileRepository {
     this.history.push(record.storageStatus);
     await super.create(record);
   }
-  override async updateStatus(...args: Parameters<StoredFileRepository["updateStatus"]>) {
-    this.history.push(args[2]);
-    await super.updateStatus(...args);
+  override async markAvailable(...args: Parameters<StoredFileRepository["markAvailable"]>) {
+    this.history.push("available");
+    await super.markAvailable(...args);
   }
 }
 
@@ -114,15 +114,15 @@ describe("FileIntakeService", () => {
   it("resumes without storing again when only the status update had failed", async () => {
     const store = new MemoryStore();
     const repository = new TrackingRepository();
-    const updateStatus = repository.updateStatus.bind(repository);
-    repository.updateStatus = async () => {
+    const markAvailable = repository.markAvailable.bind(repository);
+    repository.markAvailable = async () => {
       throw new Error("database unavailable");
     };
     const service = createService(store, repository);
     const input = { workspaceId, userId, originalFilename: "a.pdf", content: pdf, uploadId: randomUUID() };
     await expect(service.accept(input)).rejects.toThrow("database unavailable");
 
-    repository.updateStatus = updateStatus;
+    repository.markAvailable = markAvailable;
     store.put = async () => {
       throw new Error("must not store twice");
     };
@@ -142,7 +142,7 @@ describe("FileIntakeService", () => {
     expect(store.objects.size).toBe(1);
   });
 
-  it("refuses a repeated upload id with other content, another account or pending deletion", async () => {
+  it("refuses a repeated upload id with other content or another account", async () => {
     const repository = new TrackingRepository();
     const service = createService(new MemoryStore(), repository);
     const input = { workspaceId, userId, originalFilename: "a.pdf", content: pdf, uploadId: randomUUID() };
@@ -152,8 +152,6 @@ describe("FileIntakeService", () => {
       UploadConflictError,
     );
     await expect(service.accept({ ...input, userId: randomUUID() })).rejects.toBeInstanceOf(UploadConflictError);
-    await repository.updateStatus(workspaceId, input.uploadId, "deletion_pending");
-    await expect(service.accept(input)).rejects.toBeInstanceOf(UploadConflictError);
   });
 
   it("does not confirm a repeated upload whose stored object was damaged later", async () => {
@@ -216,8 +214,9 @@ describe("FileIntegrityService.requireAssociable", () => {
     await expect(integrity.requireAssociable(randomUUID(), stored.id)).rejects.toBeInstanceOf(
       StoredObjectUnavailableError,
     );
-    await repository.updateStatus(workspaceId, stored.id, "uploading");
-    await expect(integrity.requireAssociable(workspaceId, stored.id)).rejects.toBeInstanceOf(
+    const pending = { ...stored, id: randomUUID(), storageKey: "pending", storageStatus: "uploading" as const };
+    await repository.create(pending);
+    await expect(integrity.requireAssociable(workspaceId, pending.id)).rejects.toBeInstanceOf(
       StoredObjectUnavailableError,
     );
   });

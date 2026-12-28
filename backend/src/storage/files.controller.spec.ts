@@ -2,16 +2,18 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { INestApplication } from "@nestjs/common";
+import { UnauthorizedException, type ExecutionContext, type INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import type { NextFunction, Response } from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { AuthGuard } from "../modules/auth/auth.guards";
+import { AccessPolicyGuard } from "../modules/workspace/access-policy.guard";
+import { FileAccessService } from "./file-access.service";
 import { FILE_STORE } from "./file-store";
 import { FileIntakeService } from "./file-intake.service";
 import { FileIntegrityService } from "./file-integrity.service";
 import { FileRetrievalService } from "./file-retrieval.service";
 import { MAX_UPLOAD_BYTES } from "./file-validation";
-import { FilesController, type ScopedRequest } from "./files.controller";
+import { FilesController } from "./files.controller";
 import { InMemoryStoredFileRepository } from "./in-memory-stored-file.repository";
 import { LocalFileStore } from "./local-file-store";
 import { STORED_FILE_REPOSITORY } from "./stored-file.repository";
@@ -19,6 +21,7 @@ import { STORED_FILE_REPOSITORY } from "./stored-file.repository";
 const workspaceId = randomUUID();
 const otherWorkspaceId = randomUUID();
 const userId = randomUUID();
+const otherUserId = randomUUID();
 let root: string;
 let store: LocalFileStore;
 let repository: InMemoryStoredFileRepository;
@@ -29,25 +32,35 @@ beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "olivetrack-files-"));
   store = new LocalFileStore(root);
   repository = new InMemoryStoredFileRepository();
+  // Stand-in for the P4.1 guards. The real guards and grants are covered by files.integration.test.cjs.
+  const guard = {
+    canActivate(context: ExecutionContext) {
+      const request = context.switchToHttp().getRequest();
+      const scope = request.headers["x-test-scope"];
+      if (scope === "none") throw new UnauthorizedException();
+      request.auth = { user: { id: scope === "granted" ? userId : otherUserId } };
+      request.workspaceAccess = { workspaceId: scope === "granted" ? workspaceId : otherWorkspaceId };
+      return true;
+    },
+  };
   const moduleRef = await Test.createTestingModule({
     controllers: [FilesController],
     providers: [
       { provide: FILE_STORE, useValue: store },
       { provide: STORED_FILE_REPOSITORY, useValue: repository },
+      { provide: FileAccessService, useValue: { assertCanUpload: async () => undefined, canRead: async () => true } },
       FileIntegrityService,
       FileIntakeService,
       FileRetrievalService,
     ],
-  }).compile();
+  })
+    .overrideGuard(AuthGuard)
+    .useValue(guard)
+    .overrideGuard(AccessPolicyGuard)
+    .useValue({ canActivate: () => true })
+    .compile();
 
   app = moduleRef.createNestApplication({ logger: false });
-  // Test stand-in for the P4.1 access guard: it sets the scope only when the test asks for it.
-  app.use((req: ScopedRequest, _res: Response, next: NextFunction) => {
-    const scope = req.headers["x-test-scope"];
-    if (scope === "granted") req.accessScope = { workspaceId, userId };
-    if (scope === "other-workspace") req.accessScope = { workspaceId: otherWorkspaceId, userId: randomUUID() };
-    next();
-  });
   app.setGlobalPrefix("api");
   await app.listen(0, "127.0.0.1");
   baseUrl = await app.getUrl();
@@ -68,11 +81,11 @@ const upload = (content: Buffer, filename: string, scope = "granted", uploadId?:
   const form = new FormData();
   if (uploadId !== undefined) form.append("uploadId", uploadId);
   form.append("file", new Blob([new Uint8Array(content)], { type: "application/pdf" }), filename);
-  return fetch(new URL("/api/files", baseUrl), { method: "POST", body: form, headers: { "x-test-scope": scope } });
+  return fetch(new URL(`/api/workspace/${workspaceId}/files`, baseUrl), { method: "POST", body: form, headers: { "x-test-scope": scope } });
 };
 
 const download = (id: string, scope = "granted") =>
-  fetch(new URL(`/api/files/${id}`, baseUrl), { headers: { "x-test-scope": scope } });
+  fetch(new URL(`/api/workspace/${workspaceId}/files/${id}`, baseUrl), { headers: { "x-test-scope": scope } });
 
 const uploadOk = async (content: Buffer, filename: string) => {
   const response = await upload(content, filename);
@@ -80,7 +93,7 @@ const uploadOk = async (content: Buffer, filename: string) => {
   return (await response.json()) as { storedFileId: string };
 };
 
-describe("POST /api/files", () => {
+describe("POST /api/workspace/:workspaceId/files", () => {
   it("stores a valid PDF, records its metadata as available and hides the storage key", async () => {
     const content = pdf(2048);
     const response = await upload(content, "C:\\fakepath\\contrato.pdf");
@@ -127,7 +140,7 @@ describe("POST /api/files", () => {
   });
 
   it("rejects a request without the file field with 400", async () => {
-    const response = await fetch(new URL("/api/files", baseUrl), {
+    const response = await fetch(new URL(`/api/workspace/${workspaceId}/files`, baseUrl), {
       method: "POST",
       body: new FormData(),
       headers: { "x-test-scope": "granted" },
@@ -172,7 +185,7 @@ describe("POST /api/files", () => {
   });
 });
 
-describe("GET /api/files/:id", () => {
+describe("GET /api/workspace/:workspaceId/files/:id", () => {
   it("returns the stored bytes as a private attachment", async () => {
     const content = pdf(512);
     const { storedFileId } = await uploadOk(content, "seguro Ana Nuñez.pdf");
@@ -199,9 +212,12 @@ describe("GET /api/files/:id", () => {
   });
 
   it("answers 404 for a file that is not available", async () => {
-    const { storedFileId } = await uploadOk(pdf(100), "contrato.pdf");
-    await repository.updateStatus(workspaceId, storedFileId, "deletion_pending");
-    expect((await download(storedFileId)).status).toBe(404);
+    const uploadId = randomUUID();
+    const put = vi.spyOn(store, "put").mockRejectedValueOnce(new Error("disk full"));
+    await upload(pdf(100), "contrato.pdf", "granted", uploadId);
+    put.mockRestore();
+    expect((await repository.findById(workspaceId, uploadId))?.storageStatus).toBe("uploading");
+    expect((await download(uploadId)).status).toBe(404);
   });
 
   it("answers 404 when the record exists but the object is gone", async () => {

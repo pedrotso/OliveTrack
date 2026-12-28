@@ -26,7 +26,7 @@ export interface FileIntakeInput {
   uploadId?: string;
 }
 
-/** The upload id is already in use for different content, or cannot be resumed. */
+/** The upload id is already in use for different content or by another account. */
 export class UploadConflictError extends Error {
   constructor() {
     super("This upload id is already in use.");
@@ -79,7 +79,7 @@ export class FileIntakeService {
     }
 
     await this.storeVerified(record, input.content);
-    await this.repository.updateStatus(record.workspaceId, record.id, "available");
+    await this.repository.markAvailable(record.workspaceId, record.id);
     return { ...record, storageStatus: "available" };
   }
 
@@ -99,7 +99,7 @@ export class FileIntakeService {
       existing.contentHash === candidate.contentHash &&
       existing.byteSize === candidate.byteSize &&
       existing.createdByUserId === candidate.createdByUserId;
-    if (!sameUpload || existing.storageStatus === "deletion_pending") throw new UploadConflictError();
+    if (!sameUpload) throw new UploadConflictError();
     return existing;
   }
 

@@ -1,6 +1,5 @@
 import {
   DuplicateStoredFileError,
-  type StorageStatus,
   type StoredFileRecord,
   type StoredFileRepository,
 } from "./stored-file.repository";
@@ -22,9 +21,9 @@ export class InMemoryStoredFileRepository implements StoredFileRepository {
     return record && record.workspaceId === workspaceId ? { ...record } : null;
   }
 
-  async updateStatus(workspaceId: string, id: string, status: StorageStatus): Promise<void> {
+  async markAvailable(workspaceId: string, id: string): Promise<void> {
     const record = this.records.get(id);
     if (!record || record.workspaceId !== workspaceId) throw new Error(`Stored file ${id} not found.`);
-    record.storageStatus = status;
+    record.storageStatus = "available";
   }
 }

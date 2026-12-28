@@ -64,5 +64,6 @@ A rollback never asks users to clear the application's data: changes waiting on 
 
 - Host, region, cost and HTTPS entry point (Q-ARCH-02).
 - Storage for files. The `local` driver writes to a Docker volume, so the API must stay on one machine with a persistent disk. An S3-compatible service needs a new driver, and a backup step that copies its files.
+- Email server (`SMTP_URL`). Accounts cannot be verified without one.
 - Encryption at rest of the database and file volumes (SEC-03), which depends on the host.
 - Who operates the system and receives alerts (REL-05).

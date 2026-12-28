@@ -16,7 +16,7 @@ export class FileRetrievalService {
 
   /**
    * Returns an available file of the given workspace, or null. Files of another workspace,
-   * files still uploading or pending deletion, and missing or corrupted objects all look the same: not found.
+   * files still uploading, and missing or corrupted objects all look the same: not found.
    */
   async open(workspaceId: string, id: string): Promise<RetrievedFile | null> {
     const record = await this.repository.findById(workspaceId, id);

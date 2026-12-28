@@ -15,37 +15,23 @@ import {
   Req,
   ServiceUnavailableException,
   StreamableFile,
-  UnauthorizedException,
   UnsupportedMediaTypeException,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
-import type { Request } from "express";
 import { memoryStorage } from "multer";
+import { AuthGuard } from "../modules/auth/auth.guards";
+import { AccessPolicyGuard, RequireWorkspaceMember } from "../modules/workspace/access-policy.guard";
+import type { WorkspaceAuthorizedRequest } from "../modules/workspace/workspace.types";
 import { attachmentDisposition } from "./content-disposition";
+import { FileAccessService } from "./file-access.service";
 import { FileIntakeService, UploadConflictError } from "./file-intake.service";
 import { StoredObjectUnavailableError } from "./file-integrity.service";
 import { FileRetrievalService } from "./file-retrieval.service";
 import { FileValidationError, MAX_UPLOAD_BYTES } from "./file-validation";
 import { isStorageUuid } from "./storage-key";
-
-/**
- * Account and workspace scope that the P4.1 access guard places on the request after checking
- * the session, membership and grant. The browser never supplies it directly.
- */
-export interface AccessScope {
-  workspaceId: string;
-  userId: string;
-}
-
-export type ScopedRequest = Request & { accessScope?: AccessScope };
-
-/** Until the P4.1 guard sets the scope, no request is authorised to store or read files. */
-function requireScope(request: ScopedRequest): AccessScope {
-  if (!request.accessScope) throw new UnauthorizedException();
-  return request.accessScope;
-}
 
 /** Optional multipart field `uploadId`: the client UUID that makes an upload safe to retry. */
 function parseUploadId(value: unknown): string | undefined {
@@ -55,9 +41,13 @@ function parseUploadId(value: unknown): string | undefined {
   return id;
 }
 
-@Controller("files")
+/** The guards check the session and an active membership before Multer reads the file. */
+@Controller("workspace/:workspaceId/files")
+@UseGuards(AuthGuard, AccessPolicyGuard)
+@RequireWorkspaceMember()
 export class FilesController {
   constructor(
+    @Inject(FileAccessService) private readonly access: FileAccessService,
     @Inject(FileIntakeService) private readonly intake: FileIntakeService,
     @Inject(FileRetrievalService) private readonly retrieval: FileRetrievalService,
   ) {}
@@ -74,18 +64,18 @@ export class FilesController {
     }),
   )
   async upload(
-    @Req() request: ScopedRequest,
+    @Req() request: WorkspaceAuthorizedRequest,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body("uploadId") rawUploadId: unknown,
   ) {
-    const scope = requireScope(request);
+    await this.access.assertCanUpload(request.workspaceAccess);
     if (!file) throw new BadRequestException("Send the file in the multipart field 'file'.");
     const uploadId = parseUploadId(rawUploadId);
 
     try {
       const stored = await this.intake.accept({
-        workspaceId: scope.workspaceId,
-        userId: scope.userId,
+        workspaceId: request.workspaceAccess.workspaceId.toLowerCase(),
+        userId: request.auth.user.id,
         originalFilename: file.originalname,
         content: file.buffer,
         uploadId,
@@ -114,14 +104,16 @@ export class FilesController {
 
   /**
    * Serves an available file of the caller's workspace through the API, never through a public
-   * or permanent link. Other workspaces' files answer 404, exactly like missing ones.
+   * or permanent link. Files of other workspaces,
+   * and files the caller may not open, answer 404 exactly like missing ones.
    */
   @Get(":id")
   @Header("X-Content-Type-Options", "nosniff")
   @Header("Cache-Control", "private, no-store")
-  async download(@Req() request: ScopedRequest, @Param("id", new ParseUUIDPipe()) id: string) {
-    const scope = requireScope(request);
-    const file = await this.retrieval.open(scope.workspaceId, id);
+  async download(@Req() request: WorkspaceAuthorizedRequest, @Param("id", new ParseUUIDPipe()) id: string) {
+    const access = request.workspaceAccess;
+    if (!(await this.access.canRead(access, request.auth.user.id, id))) throw new NotFoundException();
+    const file = await this.retrieval.open(access.workspaceId.toLowerCase(), id.toLowerCase());
     if (!file) throw new NotFoundException();
 
     return new StreamableFile(file.content, {

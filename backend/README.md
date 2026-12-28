@@ -6,7 +6,7 @@ The NestJS API runs with the `/api` prefix. The application module registers Pri
 | --- | --- |
 | `src/health/` | API liveness at `GET /api/health`. |
 | `src/prisma/` | Shared Prisma client and connection lifecycle. |
-| `src/storage/` | Private file storage: server-side format and size validation, opaque keys, `POST /api/files` and `GET /api/files/:id`. |
+| `src/storage/` | Private file storage: server-side format and size validation, opaque keys, `POST` and `GET /:id` under `/api/workspace/:workspaceId/files`. |
 | `src/modules/auth/` and `src/modules/workspace/` | Account access and workspace scope. |
 | `src/modules/property/` and `src/modules/campaign/` | Properties, parcels and campaign lifecycle. |
 | `src/modules/worker/`, `src/modules/planning/` and `src/modules/attendance/` | Worker profiles, plans, attendance and actual work. |
@@ -30,7 +30,7 @@ Objects use the opaque key `ws/<workspace_id>/<stored_file_id>`. Keys never cont
 | `FILE_STORAGE_DRIVER` | `local` | Storage implementation. `local` writes to disk; an S3-compatible driver follows the hosting decision (Q-ARCH-02). |
 | `FILE_STORAGE_DIR` | `.storage` | Folder for local files, relative to the backend folder. Git ignores `.storage/`. |
 
-`POST /api/files` takes the multipart field `file` and an optional `uploadId`. The service records the metadata as `uploading`, stores the object, reads it back, and marks the record `available` only when its size and SHA-256 digest match the received bytes.
+`POST /api/workspace/:workspaceId/files` takes the multipart field `file` and an optional `uploadId`. The service records the metadata as `uploading`, stores the object, reads it back, and marks the record `available` only when its size and SHA-256 digest match the received bytes.
 
 `uploadId` is a UUID that the client generates and repeats on every retry. It becomes the `storedFileId`:
 
@@ -44,9 +44,22 @@ A retry sends the whole file again (at most 10 MB); it does not continue from th
 
 Before linking a file to a document, ticket or signature, call `FileIntegrityService.requireAssociable(workspaceId, storedFileId)`. It re-reads the object and throws `StoredObjectUnavailableError` if the file is missing, unavailable or corrupted. Downloads make the same check and answer `404`, and the API logs the id of the damaged file.
 
-`GET /api/files/:id` serves an available file of the caller's workspace as a private attachment (`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`). Files of another workspace answer `404`, like missing files. Both endpoints read the workspace from the access scope that the account and access guard (P4.1) places on the request, so they answer `401` until that guard is in place.
+`GET /api/workspace/:workspaceId/files/:id` returns an available file as a private attachment (`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`).
 
-Metadata goes through the `StoredFileRepository` contract. Until the `stored_file` table and its Prisma repository exist (P3.2), the application uses a placeholder that answers `503`; the tests use an in-memory repository.
+Both routes require a session and an active membership of the workspace (`AuthGuard`, `AccessPolicyGuard`). `FileAccessService` then applies these rules:
+
+| Action | Owner | Manager |
+| --- | --- | --- |
+| Upload | Yes | With a weighing, analysis or financial entry or correction grant, or `document.upload`, on any property |
+| Open evidence of a ticket, analysis or valuation | Yes | With `source_attachment.consult` on every property of that delivery |
+| Open a file that is not linked to a record | Yes | Only the account that sent it |
+| Open a worker document, template, signature or signed PDF | Yes | No. The document routes (P5.3) must check the category and the worker, then call `FileRetrievalService`. |
+
+A file that the caller may not open answers `404`, like a missing one. The upload grant is checked for any property because a new file is not linked to one yet: **the feature that links the file must check the grant for its property.**
+
+Metadata is kept in the `stored_file` table; `available_at` stays empty until the object is confirmed. Unit tests use an in-memory repository, and `test/files.integration.test.cjs` checks the table, the sessions and the grants with PostgreSQL.
+
+Nothing removes abandoned uploads yet, or the objects of rows deleted by `replace_document_version` and `replace_source_attachment_file`.
 
 ## Adding feature behaviour
 
