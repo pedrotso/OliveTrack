@@ -6,6 +6,7 @@ import { operationsFor, refreshRow } from './operations'
 import { referencesOf } from './references'
 import {
   ACTIVE_STATES,
+  FAILED_STATES,
   hasSyncMeta,
   LocalStoreError,
   type AnyEntity,
@@ -40,6 +41,20 @@ async function dependencyOperationIds(database: LocalDatabase, ids: readonly ID[
   return [...new Set(found)]
 }
 
+async function replaceFailedOperations(database: LocalDatabase, failed: readonly OutboxOperation[], replacementId: ID | null): Promise<void> {
+  if (failed.length === 0) return
+  const failedIds = new Set(failed.map((operation) => operation.operationId))
+  const dependants = await database.outbox
+    .filter((operation) => !failedIds.has(operation.operationId) && operation.dependsOn.some((dependency) => failedIds.has(dependency)))
+    .toArray()
+  for (const dependant of dependants) {
+    const kept = dependant.dependsOn.filter((dependency) => !failedIds.has(dependency))
+    const replacement = replacementId && replacementId !== dependant.operationId ? [replacementId] : []
+    await database.outbox.put({ ...dependant, dependsOn: [...new Set([...kept, ...replacement])] })
+  }
+  await database.outbox.bulkDelete(failed.flatMap((operation) => (operation.seq === undefined ? [] : [operation.seq])))
+}
+
 async function readPickedContent(record: AnyEntity): Promise<Blob | null> {
   if (hasSyncMeta(record) || !record.url.startsWith('blob:')) return null
   const response = await fetch(record.url)
@@ -70,7 +85,11 @@ async function saveSyncedRecord(context: WriteContext, kind: EntityKind, record:
   }
   const timestamp = context.now().toISOString()
   const previousOperations = await operationsFor(database, kind, record.id)
-  const latest = previousOperations.filter((operation) => ACTIVE_STATES.includes(operation.state)).at(-1)
+  const failed = previousOperations.filter((operation) => FAILED_STATES.includes(operation.state))
+  const failedIds = new Set(failed.map((operation) => operation.operationId))
+  const remaining = previousOperations.filter((operation) => !failedIds.has(operation.operationId))
+  const latest = remaining.filter((operation) => ACTIVE_STATES.includes(operation.state)).at(-1)
+  const recreates = existing?.acceptedRevision === 0 && failed.some((operation) => operation.kind === 'create')
   const localRevision = existing && hasSyncMeta(existing.data) ? existing.data.revision : 0
   const draft = { ...record, revision: localRevision + 1, updatedAt: timestamp } as SyncedEntity
   const referenceDependencies = await dependencyOperationIds(database, referencesOf(kind, draft as EntityMap[typeof kind]), record.id)
@@ -81,10 +100,13 @@ async function saveSyncedRecord(context: WriteContext, kind: EntityKind, record:
       ...latest,
       payload: draft,
       recordedAt: timestamp,
-      dependsOn: [...new Set([...latest.dependsOn, ...referenceDependencies])],
+      kind: recreates ? 'create' : latest.kind,
+      baseRevision: failed.length === 0 || recreates ? latest.baseRevision : existing?.acceptedRevision ?? null,
+      dependsOn: [...new Set([...latest.dependsOn, ...referenceDependencies])].filter((dependency) => !failedIds.has(dependency)),
     }
     await database.outbox.put(merged)
-    operations = previousOperations.map((operation) => (operation.operationId === merged.operationId ? merged : operation))
+    await replaceFailedOperations(database, failed, merged.operationId)
+    operations = remaining.map((operation) => (operation.operationId === merged.operationId ? merged : operation))
   } else {
     const created: OutboxOperation = {
       operationId: context.createId(),
@@ -92,8 +114,8 @@ async function saveSyncedRecord(context: WriteContext, kind: EntityKind, record:
       workspaceId: context.workspaceId,
       entityKind: kind,
       entityId: record.id,
-      kind: existing ? 'update' : 'create',
-      baseRevision: existing && !latest ? existing.acceptedRevision : null,
+      kind: existing && !recreates ? 'update' : 'create',
+      baseRevision: existing && !recreates && !latest ? existing.acceptedRevision : null,
       payload: draft,
       dependsOn: [...new Set([...referenceDependencies, ...(latest ? [latest.operationId] : [])])],
       recordedAt: timestamp,
@@ -103,7 +125,8 @@ async function saveSyncedRecord(context: WriteContext, kind: EntityKind, record:
       lastError: null,
     }
     await database.outbox.add(created)
-    operations = [...previousOperations, created]
+    await replaceFailedOperations(database, failed, created.operationId)
+    operations = [...remaining, created]
   }
 
   const stored = { ...draft, sync: deriveSyncState(operations) } as SyncedEntity
@@ -157,7 +180,7 @@ export async function removeProposal(context: WriteContext, kind: EntityKind, id
       const neverAccepted = row.acceptedRevision === 0 && operations.some((operation) => operation.kind === 'create' && isOpen(operation.state))
 
       if (neverAccepted) {
-        if (open.some((operation) => operation.state !== 'pending')) {
+        if (open.some((operation) => operation.state !== 'pending' && !FAILED_STATES.includes(operation.state))) {
           throw new LocalStoreError('operation_in_flight', 'This record is being sent and cannot be removed yet')
         }
         const ownIds = new Set(open.map((operation) => operation.operationId))
@@ -172,7 +195,10 @@ export async function removeProposal(context: WriteContext, kind: EntityKind, id
         return
       }
 
-      const latest = open.at(-1)
+      const failed = open.filter((operation) => FAILED_STATES.includes(operation.state))
+      const remaining = operations.filter((operation) => !FAILED_STATES.includes(operation.state))
+      await replaceFailedOperations(database, failed, null)
+      const latest = remaining.filter((operation) => isOpen(operation.state)).at(-1)
       const deletion: OutboxOperation = {
         operationId: context.createId(),
         userId: context.userId,
@@ -190,7 +216,7 @@ export async function removeProposal(context: WriteContext, kind: EntityKind, id
         lastError: null,
       }
       await database.outbox.add(deletion)
-      await database.records.put(refreshRow({ ...row, pendingDelete: true }, [...operations, deletion]))
+      await database.records.put(refreshRow({ ...row, pendingDelete: true }, [...remaining, deletion]))
     })
   } catch (error) {
     throw toStoreError(error)
