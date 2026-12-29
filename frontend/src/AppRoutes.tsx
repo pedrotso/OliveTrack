@@ -11,8 +11,12 @@ import { deliveryRoutes } from './features/deliveries/routes'
 import TodayPage from './features/work/pages/TodayPage'
 import MorePage from './features/more/pages/MorePage'
 import UiCatalogPage from './dev/UiCatalogPage'
+import LoginPage from './features/auth/LoginPage'
+import { useApiAuth } from './data/ApiAuthProvider'
+import { Button } from './components/ui/Button'
 
-function HomePage() {
+function HomePage({ sessionStatus, authEnabled }: { sessionStatus: SessionStatus; authEnabled: boolean }) {
+  const { signOut } = useApiAuth()
   return (
     <section className="max-w-2xl">
       <h1 className="text-3xl font-semibold tracking-tight text-stone-950 sm:text-4xl">
@@ -21,6 +25,18 @@ function HomePage() {
       <p className="mt-3 text-lg leading-relaxed text-stone-700">
         Your workspace for campaigns, crews and harvest records.
       </p>
+      {authEnabled && (
+        <div className="mt-6 flex flex-wrap gap-3">
+          {sessionStatus === 'authenticated' ? (
+            <>
+              <Link to="/app" className="inline-flex min-h-12 items-center rounded-control bg-lime-900 px-4 font-bold text-white">Open workspace</Link>
+              <Button variant="tertiary" onClick={() => void signOut()}>Sign out</Button>
+            </>
+          ) : (
+            <Link to="/login" className="inline-flex min-h-12 items-center rounded-control bg-lime-900 px-4 font-bold text-white">Sign in</Link>
+          )}
+        </div>
+      )}
     </section>
   )
 }
@@ -37,11 +53,12 @@ function NotFoundPage() {
   )
 }
 
-export default function AppRoutes({ sessionStatus }: { sessionStatus: SessionStatus }) {
+export default function AppRoutes({ sessionStatus, authEnabled = false }: { sessionStatus: SessionStatus; authEnabled?: boolean }) {
   return (
     <Routes>
       <Route element={<AppLayout />}>
-        <Route index element={<HomePage />} />
+        <Route index element={<HomePage sessionStatus={sessionStatus} authEnabled={authEnabled} />} />
+        {authEnabled && <Route path="login" element={<LoginPage />} />}
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       {/* The signed-in workspace has its own mobile shell; access messages keep the public header. */}

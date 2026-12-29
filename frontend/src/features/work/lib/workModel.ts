@@ -1,5 +1,11 @@
 // Business rules of actual work that the screens share: area labels, task names, worked time
 // (BR-019, BR-020) and the overlap check (FR-033).
+import {
+  calculatePeriodWorkedMinutes,
+  findPeriodOverlapProblems,
+  intervalsOverlap,
+  isCompleteWorkPeriod,
+} from '@app/shared'
 import type { Campaign, ID, ISODateTime, Parcel, Property, TaskType, User, WorkArea, WorkBreak, WorkPeriod } from '../../../mocks/types'
 import type { SelectOption } from '../../../components/ui/Select'
 import { epoch, formatRange } from './time'
@@ -77,42 +83,37 @@ export interface Interval {
 }
 
 /** Positive overlap only: equal consecutive boundaries are allowed (FR-033(b)). */
-export const overlaps = (a: Interval, b: Interval) => a.start < b.end && b.start < a.end
+export const overlaps = (a: Interval, b: Interval) =>
+  intervalsOverlap({ startMs: a.start, endMs: a.end }, { startMs: b.start, endMs: b.end })
 
 /** An open period (end missing) is checked as a point at its start. */
 export const intervalOf = (start: ISODateTime, end: ISODateTime | null): Interval => ({ start: epoch(start), end: epoch(end ?? start) })
 
-/** Length of the union of intervals, in ms. */
-function unionLength(intervals: Interval[]): number {
-  const sorted = [...intervals].sort((a, b) => a.start - b.start)
-  let total = 0
-  let current: Interval | null = null
-  for (const i of sorted) {
-    if (!current || i.start > current.end) {
-      if (current) total += current.end - current.start
-      current = { ...i }
-    } else current.end = Math.max(current.end, i.end)
-  }
-  if (current) total += current.end - current.start
-  return total
-}
-
 /**
  * Worked minutes of a period: its length minus the part of its breaks that falls inside it, counted
- * once (BR-020). Breaks recorded here are not counted as working time. Null while the end is missing.
+ * once (BR-020). Null while the end is missing.
  */
-export function workedMinutes(period: { start: ISODateTime; end: ISODateTime | null; breaks: WorkBreak[] }): number | null {
-  if (!period.end) return null
-  const p = intervalOf(period.start, period.end)
-  const inside = period.breaks
-    .map((b) => intervalOf(b.start, b.end))
-    .map((b) => ({ start: Math.max(b.start, p.start), end: Math.min(b.end, p.end) }))
-    .filter((b) => b.end > b.start)
-  return Math.round((p.end - p.start - unionLength(inside)) / 60_000)
+export function workedMinutes(period: { start: ISODateTime; end: ISODateTime | null; breaks: (WorkBreak & { countsAsWork?: boolean })[]; workerId?: ID; task?: TaskType | null }): number | null {
+  const minutes = calculatePeriodWorkedMinutes(
+    {
+      workerId: period.workerId ?? 'worker',
+      actualStart: period.start,
+      actualEnd: period.end,
+      taskCode: period.task === undefined ? 'general' : period.task,
+    },
+    period.breaks.map((b) => ({
+      workerId: period.workerId ?? 'worker',
+      breakStart: b.start,
+      breakEnd: b.end,
+      countsAsWork: b.countsAsWork ?? false,
+    })),
+  )
+  return minutes === null ? null : Math.round(minutes)
 }
 
 /** A confirmed complete period has a task and an end (FR-031(b)); others are incomplete and not counted. */
-export const isComplete = (p: Pick<WorkPeriod, 'task' | 'end'>) => p.task !== null && p.end !== null
+export const isComplete = (p: Pick<WorkPeriod, 'task' | 'end'>) =>
+  isCompleteWorkPeriod({ actualEnd: p.end, taskCode: p.task })
 
 export function describePeriod(p: Pick<WorkPeriod, 'start' | 'end' | 'area'>, lookup: AreaLookup, timeZone: string): string {
   return `${formatRange(p.start, p.end, timeZone)} at ${areaShort(p.area, lookup)}`
@@ -128,17 +129,11 @@ export function overlapProblems(
   lookup: AreaLookup,
   timeZone: string,
 ): string[] {
-  const problems: string[] = []
-  proposed.forEach((p, i) => {
-    const a = intervalOf(p.start, p.end)
-    for (const q of proposed.slice(i + 1)) {
-      if (overlaps(a, intervalOf(q.start, q.end))) problems.push(`${formatRange(p.start, p.end, timeZone)} overlaps ${formatRange(q.start, q.end, timeZone)} in this entry.`)
+  return findPeriodOverlapProblems(proposed, others).map((problem) => {
+    if (problem.kind === 'internal') {
+      return `${formatRange(problem.firstStart, problem.firstEnd, timeZone)} overlaps ${formatRange(problem.secondStart, problem.secondEnd, timeZone)} in this entry.`
     }
-    for (const o of others) {
-      if (overlaps(a, intervalOf(o.start, o.end))) problems.push(
-          `${formatRange(p.start, p.end, timeZone)} overlaps work already recorded: ${describePeriod(o, lookup, timeZone)}.${isComplete(o) ? '' : ' That period is incomplete: complete it from the daily summary instead.'}`,
-        )
-    }
+    const existing = others[problem.secondIndex]
+    return `${formatRange(problem.firstStart, problem.firstEnd, timeZone)} overlaps work already recorded: ${describePeriod(existing, lookup, timeZone)}.${isComplete(existing) ? '' : ' That period is incomplete: complete it from the daily summary instead.'}`
   })
-  return problems
 }

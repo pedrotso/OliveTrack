@@ -9,7 +9,6 @@ import { Field } from '../../../components/ui/Field'
 import { InlineAlert } from '../../../components/ui/InlineAlert'
 import { LoadingState } from '../../../components/ui/LoadingState'
 import { NumberInput } from '../../../components/ui/NumberInput'
-import { TextArea } from '../../../components/ui/TextArea'
 import { TextInput } from '../../../components/ui/TextInput'
 import { useToast } from '../../../components/ui/toastContext'
 import { useSaveRecord } from '../../../data/hooks'
@@ -65,7 +64,6 @@ function PropertyForm({ existing, others, closeTo, title }: { existing?: Propert
   const [name, setName] = useState(existing?.name ?? '')
   const [municipality, setMunicipality] = useState(existing?.municipality ?? '')
   const [area, setArea] = useState<number | null>(existing?.declaredAreaHa ?? null)
-  const [notes, setNotes] = useState(existing?.notes ?? '')
   const [addParcels, setAddParcels] = useState(false)
   const [errors, setErrors] = useState<Errors>({})
   const [failed, setFailed] = useState(false)
@@ -91,7 +89,7 @@ function PropertyForm({ existing, others, closeTo, title }: { existing?: Propert
       name: name.trim().replace(/\s+/g, ' '),
       municipality: municipality.trim(),
       declaredAreaHa: area,
-      notes: notes.trim() || null,
+      notes: null,
     }
     try {
       const saved = await save.mutateAsync(record)
@@ -133,9 +131,6 @@ function PropertyForm({ existing, others, closeTo, title }: { existing?: Propert
       </Field>
       <Field label="Declared area" hint="Leave empty if not known yet. You can add it later." error={errors.area}>
         <NumberInput value={area} onChange={setArea} unit="ha" />
-      </Field>
-      <Field label="Notes">
-        <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={1000} />
       </Field>
       {!existing && (
         <Checkbox checked={addParcels} onChange={setAddParcels} label="Add parcels after saving" />

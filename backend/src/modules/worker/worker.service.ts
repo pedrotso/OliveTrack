@@ -1,4 +1,220 @@
-import { Injectable } from "@nestjs/common";
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Inject,
+  NotFoundException,
+} from "@nestjs/common";
+import {
+  p5WorkerCreateSchema,
+  type P5WorkerCreate,
+  type P5WorkerUpdate,
+} from "@app/shared";
+import type { Worker } from "@prisma/client";
+import { PrismaService } from "../../prisma/prisma.service";
+import type { AuthenticatedSessionContext } from "../auth/auth.types";
+import { parseBody } from "../auth/auth.validation";
+import { WorkspaceService } from "../workspace/workspace.service";
+import type { WorkspaceAccessContext } from "../workspace/workspace.types";
+import { WorkerResponseDto } from "./worker.dto";
 
 @Injectable()
-export class WorkerService {}
+export class WorkerService {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
+  ) {}
+
+  async list(workspaceId: string, auth: AuthenticatedSessionContext) {
+    const access = await this.authorize(auth, workspaceId, "worker.consult");
+    const rows = await this.prisma.worker.findMany({
+      where: {
+        workspaceId,
+        ...(access.workspaceRole === "manager"
+          ? { availability: { some: { membershipId: access.membershipId } } }
+          : {}),
+      },
+      orderBy: [{ fullName: "asc" }, { id: "asc" }],
+    });
+    return rows.map((row) => this.toResponse(row));
+  }
+
+  async get(
+    workspaceId: string,
+    workerId: string,
+    auth: AuthenticatedSessionContext,
+  ) {
+    const access = await this.authorize(auth, workspaceId, "worker.consult");
+    const worker = await this.findAccessibleWorker(workspaceId, workerId, access);
+    if (!worker) {
+      throw new NotFoundException("Worker not found.");
+    }
+    return this.toResponse(worker);
+  }
+
+  async create(
+    workspaceId: string,
+    auth: AuthenticatedSessionContext,
+    input: P5WorkerCreate,
+  ) {
+    const access = await this.authorize(auth, workspaceId, "worker.create");
+    const worker = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.worker.create({
+        data: {
+          workspaceId,
+          createdByUserId: auth.user.id,
+          ...input,
+        },
+      });
+
+      if (access.workspaceRole === "manager") {
+        await tx.workerAvailability.create({
+          data: {
+            workspaceId,
+            membershipId: access.membershipId,
+            workerId: created.id,
+          },
+        });
+      }
+
+      return created;
+    });
+    return this.toResponse(worker);
+  }
+
+  async update(
+    workspaceId: string,
+    workerId: string,
+    auth: AuthenticatedSessionContext,
+    input: P5WorkerUpdate,
+  ) {
+    const access = await this.authorize(auth, workspaceId, "worker.update");
+    const worker = await this.findAccessibleWorker(workspaceId, workerId, access);
+    if (!worker) {
+      throw new NotFoundException("Worker not found.");
+    }
+    if (worker.revision !== input.baseRevision) {
+      throw new ConflictException("Worker revision is out of date.");
+    }
+
+    const { baseRevision, ...changes } = input;
+    const checked = parseBody(p5WorkerCreateSchema, {
+      fullName: worker.fullName,
+      telephone: worker.telephone,
+      officialIdType: worker.officialIdType,
+      officialIdCountry: worker.officialIdCountry,
+      officialIdNumber: worker.officialIdNumber,
+      officialIdDescription: worker.officialIdDescription,
+      fiscalId: worker.fiscalId,
+      capabilityDescription: worker.capabilityDescription,
+      notes: worker.notes,
+      canOperateMachinery: worker.canOperateMachinery,
+      ...changes,
+    });
+
+    const changed = await this.prisma.worker.updateMany({
+      where: { workspaceId, id: workerId, revision: baseRevision },
+      data: { ...checked, revision: { increment: 1 } },
+    });
+    if (changed.count !== 1) {
+      throw new ConflictException("Worker revision is out of date.");
+    }
+
+    const updated = await this.findAccessibleWorker(workspaceId, workerId, access);
+    if (!updated) {
+      throw new NotFoundException("Worker not found.");
+    }
+    return this.toResponse(updated);
+  }
+
+  async archive(
+    workspaceId: string,
+    workerId: string,
+    auth: AuthenticatedSessionContext,
+    input: { baseRevision: number },
+  ) {
+    const access = await this.authorize(auth, workspaceId, "worker.update");
+    const worker = await this.findAccessibleWorker(workspaceId, workerId, access);
+    if (!worker) {
+      throw new NotFoundException("Worker not found.");
+    }
+    if (worker.revision !== input.baseRevision) {
+      throw new ConflictException("Worker revision is out of date.");
+    }
+    if (worker.archivedAt !== null) {
+      throw new ConflictException("Worker is already archived.");
+    }
+
+    const archived = await this.prisma.worker.updateMany({
+      where: {
+        workspaceId,
+        id: workerId,
+        revision: input.baseRevision,
+        archivedAt: null,
+      },
+      data: { archivedAt: new Date(), revision: { increment: 1 } },
+    });
+    if (archived.count !== 1) {
+      throw new ConflictException("Worker revision is out of date.");
+    }
+
+    const updated = await this.findAccessibleWorker(workspaceId, workerId, access);
+    if (!updated) {
+      throw new NotFoundException("Worker not found.");
+    }
+    return this.toResponse(updated);
+  }
+
+  private async authorize(
+    auth: AuthenticatedSessionContext,
+    workspaceId: string,
+    operationCode: "worker.consult" | "worker.create" | "worker.update",
+  ): Promise<WorkspaceAccessContext> {
+    const access = await this.workspaceService.assertWorkspaceAccess(auth, workspaceId);
+    if (access.workspaceRole === "owner") {
+      return access;
+    }
+
+    // Worker is workspace-scoped; the operation grant gates capability and availability scopes records.
+    const grant = await this.prisma.accessGrant.findFirst({
+      where: {
+        workspaceId,
+        membershipId: access.membershipId,
+        operationCode,
+      },
+      select: { id: true },
+    });
+    if (!grant) {
+      throw new ForbiddenException(`Missing '${operationCode}' permission.`);
+    }
+    return access;
+  }
+
+  private findAccessibleWorker(
+    workspaceId: string,
+    workerId: string,
+    access: WorkspaceAccessContext,
+  ) {
+    if (access.workspaceRole === "owner") {
+      return this.prisma.worker.findUnique({
+        where: { workspaceId_id: { workspaceId, id: workerId } },
+      });
+    }
+    return this.prisma.worker.findFirst({
+      where: {
+        workspaceId,
+        id: workerId,
+        availability: { some: { membershipId: access.membershipId } },
+      },
+    });
+  }
+
+  private toResponse(worker: Worker) {
+    return WorkerResponseDto.schema.parse({
+      ...worker,
+      createdAt: worker.createdAt.toISOString(),
+      updatedAt: worker.updatedAt.toISOString(),
+      archivedAt: worker.archivedAt?.toISOString() ?? null,
+    });
+  }
+}

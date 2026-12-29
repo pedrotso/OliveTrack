@@ -1,7 +1,7 @@
 import type { TaskType } from '../../../mocks/types'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { Field } from '../../../components/ui/Field'
-import { NumberInput } from '../../../components/ui/NumberInput'
+import { Button } from '../../../components/ui/Button'
 import { Select, type SelectOption } from '../../../components/ui/Select'
 import { TimeInput } from '../../../components/ui/TimeInput'
 import type { Errors, Part } from '../lib/draft'
@@ -54,9 +54,49 @@ export function PartEditor({ part, onChange, areaOptions, prefix, errors, labelS
           </>
         }
       />
-      <Field label={`Break${labelSuffix}`} hint="Leave empty if no break is planned." error={errors[`${prefix}.break`]}>
-        <NumberInput value={part.breakMinutes} onChange={(v) => set({ breakMinutes: v })} unit="min" />
-      </Field>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-small font-semibold">Breaks{labelSuffix}</legend>
+        <p className="text-caption text-muted">Enter each break interval. Leave the list empty if no break is planned.</p>
+        {part.breaks.map((plannedBreak, index) => (
+          <div key={index} className="rounded-control border-2 border-line p-2">
+            <div className="grid grid-cols-1 gap-2 @[18rem]:grid-cols-2">
+              <Field label={`Break ${index + 1} start${labelSuffix}`} error={errors[`${prefix}.break.${index}`]}>
+                <TimeInput
+                  value={plannedBreak.start}
+                  onChange={(start) => set({ breaks: part.breaks.map((item, i) => i === index ? { ...item, start } : item) })}
+                />
+              </Field>
+              <Field label={`Break ${index + 1} end${labelSuffix}`}>
+                <TimeInput
+                  value={plannedBreak.end}
+                  onChange={(end) => set({ breaks: part.breaks.map((item, i) => i === index ? { ...item, end } : item) })}
+                />
+              </Field>
+            </div>
+            <Checkbox
+              checked={plannedBreak.countsAsWork}
+              onChange={(countsAsWork) => set({ breaks: part.breaks.map((item, i) => i === index ? { ...item, countsAsWork } : item) })}
+              label={`Break ${index + 1} counts as work${labelSuffix}`}
+            />
+            <Button
+              variant="tertiary"
+              size="sm"
+              className="mt-1"
+              onClick={() => set({ breaks: part.breaks.filter((_, i) => i !== index) })}
+            >
+              Remove break {index + 1}
+            </Button>
+          </div>
+        ))}
+        <Button
+          variant="secondary"
+          size="sm"
+          className="self-start"
+          onClick={() => set({ breaks: [...part.breaks, { start: '', end: '', countsAsWork: false }] })}
+        >
+          Add break
+        </Button>
+      </fieldset>
     </div>
   )
 }

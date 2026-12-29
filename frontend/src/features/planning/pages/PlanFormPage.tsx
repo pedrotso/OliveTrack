@@ -17,6 +17,7 @@ import { draftFromAssignments, emptyDraft, type Draft } from '../lib/draft'
 import { areaKey, coverageAreas, inScope } from '../lib/planning'
 import { eligibleSource } from '../lib/sources'
 import { useReferenceData } from '../lib/useReferenceData'
+import { ApiDomainUnavailableError } from '../../../data/apiRepository'
 
 const BACK = '/app/plans'
 
@@ -37,6 +38,7 @@ export default function PlanFormPage() {
   const { campaign: current, campaigns, isLoading } = useCurrentCampaign()
   const plans = useList('plans')
   const periods = useList('workPeriods')
+  const actualWorkAvailable = !periods.isError || !(periods.error instanceof ApiDomainUnavailableError)
   const refs = useReferenceData()
   const title = planId ? 'Edit plan' : 'Plan work'
 
@@ -57,14 +59,14 @@ export default function PlanFormPage() {
       </Shell>
     )
   }
-  if (isLoading || plans.isPending || periods.isPending || refs.isPending) {
+  if (isLoading || plans.isPending || (!periods.isError && periods.isPending) || refs.isPending) {
     return (
       <Shell title={title}>
         <LoadingState label="Loading plans and workers…" />
       </Shell>
     )
   }
-  if (plans.isError || periods.isError || refs.isError) {
+  if (plans.isError || refs.isError || (periods.isError && actualWorkAvailable)) {
     return (
       <Shell title={title}>
         <ErrorState
@@ -74,7 +76,7 @@ export default function PlanFormPage() {
               variant="secondary"
               onClick={() => {
                 void plans.refetch()
-                void periods.refetch()
+                if (actualWorkAvailable) void periods.refetch()
                 refs.refetch()
               }}
             >
@@ -126,13 +128,13 @@ export default function PlanFormPage() {
   let source: Source | null = null
   if (editing) {
     // Assignments outside the user's scope stay untouched on save (UC-09 A10).
-    draft = draftFromAssignments(editing.assignments.filter((a) => inScope(user, a.area.propertyId)), [editing.date], editing.notes ?? '')
+    draft = draftFromAssignments(editing.assignments.filter((a) => inScope(user, a.area.propertyId)), [editing.date])
   } else {
     const copied = copyFrom ? allPlans.find((p) => p.id === copyFrom) : undefined
     if (copied) {
       const target: ISODate = isIsoDate(dateParam) ? dateParam : addDays(copied.date, 1)
       const { kept, note } = eligibleSource(copied.assignments, campaign, refs, user)
-      draft = draftFromAssignments(kept, [target], copied.notes ?? '')
+      draft = draftFromAssignments(kept, [target])
       source = { label: `Copied from the plan of ${formatDate(copied.date)}`, note }
     } else {
       draft = emptyDraft([isIsoDate(dateParam) ? dateParam : today])
@@ -150,7 +152,8 @@ export default function PlanFormPage() {
       initialDraft={draft}
       initialSource={source}
       plans={allPlans}
-      periods={(periods.data ?? []).filter((p) => p.campaignId === campaign.id)}
+      periods={actualWorkAvailable ? (periods.data ?? []).filter((p) => p.campaignId === campaign.id) : []}
+      actualWorkAvailable={actualWorkAvailable}
       refs={refs}
       workers={refs.workerList}
       today={today}
