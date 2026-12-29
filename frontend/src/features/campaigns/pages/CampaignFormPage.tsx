@@ -10,6 +10,7 @@ import { InlineAlert } from '../../../components/ui/InlineAlert'
 import { TextInput } from '../../../components/ui/TextInput'
 import { useToast } from '../../../components/ui/toastContext'
 import { useList, useSaveRecord } from '../../../data/hooks'
+import { ApiDomainUnavailableError } from '../../../data/apiRepository'
 import { usePermission, useSession } from '../../../data/session'
 import { formatDate } from '../../../lib/format'
 import { newId } from '../../../lib/ids'
@@ -34,13 +35,12 @@ import { useCampaignData } from '../lib/useCampaignData'
 interface Errors {
   name?: string
   plannedStart?: string
-  plannedEnd?: string
   coverage?: string
   propertyErrors?: Record<ID, string>
 }
 
 const hasErrors = (e: Errors) =>
-  Boolean(e.name || e.plannedStart || e.plannedEnd || e.coverage || Object.keys(e.propertyErrors ?? {}).length)
+  Boolean(e.name || e.plannedStart || e.coverage || Object.keys(e.propertyErrors ?? {}).length)
 
 function focusFirstError() {
   requestAnimationFrame(() => {
@@ -60,7 +60,6 @@ function CampaignForm({ existing }: { existing: Campaign | null }) {
 
   const [name, setName] = useState(existing?.name ?? '')
   const [plannedStart, setPlannedStart] = useState(existing?.plannedStart ?? '')
-  const [plannedEnd, setPlannedEnd] = useState(existing?.plannedEnd ?? '')
   const [selection, setSelection] = useState<CoverageSelection>(() => selectionFromCoverage(existing?.coverage ?? []))
   const [errors, setErrors] = useState<Errors>({})
 
@@ -76,9 +75,6 @@ function CampaignForm({ existing }: { existing: Campaign | null }) {
     const e: Errors = {}
     if (!name.trim()) e.name = 'Enter a name, for example "2026/27 Cortijo La Loma".'
     if (!plannedStart) e.plannedStart = 'Enter the planned start date.'
-    if (plannedEnd && plannedStart && plannedEnd < plannedStart)
-      e.plannedEnd = `The planned end can't be before the planned start (${formatDate(plannedStart)}).`
-
     if (coverageLocked) return e
     if (coverage.length === 0) {
       e.coverage = 'Choose at least one whole property or parcel.'
@@ -93,20 +89,23 @@ function CampaignForm({ existing }: { existing: Campaign | null }) {
       return e
     }
     if (!existing) return e
-    if (!workPeriods.data || !plans.data || !deliveries.data) {
+    const unavailableHistory = [workPeriods, deliveries].some((query) => query.isError && query.error instanceof ApiDomainUnavailableError)
+    if ((!workPeriods.data || !plans.data || !deliveries.data) && !unavailableHistory) {
       e.coverage = "Still checking this campaign's work and trips. Try again in a moment."
       return e
     }
 
-    // A5: coverage that still has work, plans or trips can't be removed; no cascade deletion.
-    const removed = campaignDependents(
-      existing.id,
-      { workPeriods: workPeriods.data, plans: plans.data, deliveries: deliveries.data },
-      (area) => areaInCoverage(existing.coverage, area) && !areaInCoverage(coverage, area),
-    )
-    if (dependentTotal(removed) > 0) {
-      e.coverage = `You can't remove this coverage yet: ${describeDependents(removed)} of this campaign are recorded there. Correct or delete them first through work and delivery corrections, then remove the area.`
-      return e
+    // The server remains authoritative where this client has no history API.
+    if (!unavailableHistory) {
+      const removed = campaignDependents(
+        existing.id,
+        { workPeriods: workPeriods.data, plans: plans.data, deliveries: deliveries.data },
+        (area) => areaInCoverage(existing.coverage, area) && !areaInCoverage(coverage, area),
+      )
+      if (dependentTotal(removed) > 0) {
+        e.coverage = `You can't remove this coverage yet: ${describeDependents(removed)} of this campaign are recorded there. Correct or delete them first through work and delivery corrections, then remove the area.`
+        return e
+      }
     }
     // A4: an In progress campaign must keep exclusive execution in any area it adds.
     if (existing.status === 'in_progress') {
@@ -126,7 +125,7 @@ function CampaignForm({ existing }: { existing: Campaign | null }) {
       focusFirstError()
       return
     }
-    const fields = { name: name.trim(), plannedStart, plannedEnd: plannedEnd || null, coverage }
+    const fields = { name: name.trim(), plannedStart, plannedEnd: null, coverage }
     if (existing) {
       await save.mutateAsync({ ...existing, ...fields })
       showToast('Campaign saved')
@@ -192,9 +191,6 @@ function CampaignForm({ existing }: { existing: Campaign | null }) {
       <div className="grid grid-cols-1 gap-3.5 min-[400px]:grid-cols-2">
         <Field label="Planned start" required error={errors.plannedStart}>
           <DateInput value={plannedStart} onChange={setPlannedStart} />
-        </Field>
-        <Field label="Planned end" hint="Optional" error={errors.plannedEnd}>
-          <DateInput value={plannedEnd} onChange={setPlannedEnd} min={plannedStart || undefined} />
         </Field>
       </div>
       {existing && existing.status !== 'planned' && (

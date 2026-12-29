@@ -1,11 +1,26 @@
-// Domain types used by the P5 screens until the shared contracts of P2.3 (@app/shared) exist.
-// They follow the report's data architecture (Section 9) and use cases UC-05 to UC-18.
-// Replace them in one place when @app/shared exports the real schemas.
+// UI/mock view models remain intentionally distinct from normalized API contracts.
+import type {
+  CampaignStatus,
+  ClockTime,
+  DeliveryStatus,
+  ID,
+  ISODate,
+  ISODateTime,
+  PersistedAttendanceStatus,
+  TaskType,
+  ValueClassification,
+} from '@app/shared'
 
-export type ID = string // UUID generated on the client or the server
-export type ISODate = string // business date, 'YYYY-MM-DD'
-export type ISODateTime = string // instant, ISO 8601 with offset
-export type ClockTime = string // 'HH:MM', 24-hour
+export type {
+  CampaignStatus,
+  ClockTime,
+  DeliveryStatus,
+  ID,
+  ISODate,
+  ISODateTime,
+  TaskType,
+  ValueClassification,
+} from '@app/shared'
 
 /** Local confirmation is not central acceptance (USA-03, AOC-06). */
 export type SyncState = 'local' | 'sending' | 'accepted' | 'review'
@@ -55,6 +70,8 @@ export interface Property extends SyncMeta {
   name: string
   municipality: string | null
   declaredAreaHa: number | null
+  /** Full API variety list retained across edits; the P5 form currently shows location/area only. */
+  oliveVarieties?: string[] | null
   archived: boolean
   notes: string | null
 }
@@ -64,10 +81,10 @@ export interface Parcel extends SyncMeta {
   name: string
   declaredAreaHa: number | null
   variety: string | null
+  /** Full API variety list retained when the view model displays a single label. */
+  varieties?: string[] | null
   archived: boolean
 }
-
-export type CampaignStatus = 'planned' | 'in_progress' | 'closed'
 
 /** parcelIds null means the whole property. */
 export interface CampaignCoverage {
@@ -95,17 +112,24 @@ export interface Worker extends SyncMeta {
   idNumber: string | null
   idDocumentType: IdDocumentType | null
   country: string | null
+  /** Optional profile notes added by the persistent worker contract. */
+  notes?: string | null
   isDriver: boolean
   canOperateMachinery: boolean
   active: boolean
 }
 
-export type TaskType = 'harvesting' | 'machinery' | 'pruning' | 'transport' | 'general'
-
 /** parcelId null means the whole property. */
 export interface WorkArea {
   propertyId: ID
   parcelId: ID | null
+}
+
+/** A planned break is a time interval with an explicit work-counting rule. */
+export interface PlannedBreak {
+  start: ClockTime
+  end: ClockTime
+  countsAsWork: boolean
 }
 
 export interface PlanAssignment {
@@ -114,7 +138,9 @@ export interface PlanAssignment {
   task: TaskType | null
   start: ClockTime | null
   end: ClockTime | null
+  /** Presentation total retained for schedule summaries; `breaks` is the writable source. */
   breakMinutes: number | null
+  breaks: PlannedBreak[]
 }
 
 /** A plan never counts as actual work in any indicator. */
@@ -122,10 +148,9 @@ export interface WorkPlan extends SyncMeta {
   campaignId: ID
   date: ISODate
   assignments: PlanAssignment[]
-  notes: string | null
 }
 
-export type AttendanceStatus = 'awaiting' | 'present' | 'absent'
+export type AttendanceStatus = PersistedAttendanceStatus | 'awaiting'
 
 /** One shared decision per worker and date within the business. */
 export interface Attendance extends SyncMeta {
@@ -163,8 +188,6 @@ export interface DeliverySource {
   origin: CollectionOrigin | null
   variety: string | null
 }
-
-export type DeliveryStatus = 'in_transport' | 'delivered' | 'cancelled'
 
 export interface Delivery extends SyncMeta {
   campaignId: ID
@@ -224,8 +247,6 @@ export interface Analysis extends SyncMeta {
   yieldPct: number | null
   evidenceIds: ID[]
 }
-
-export type ValueClassification = 'provisional' | 'final'
 
 export interface CooperativeValue extends SyncMeta {
   ticketId: ID

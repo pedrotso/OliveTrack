@@ -1,5 +1,14 @@
 // Pure campaign rules used by the screens (UC-06, BR-007–BR-010, BR-038, FR-014–FR-019).
 // The server validates the same rules again; these only give the user an early, clear answer.
+import {
+  findCampaignExecutionConflicts,
+  findDuplicateWholeAndParcelCoverage,
+  isAreaInCampaignCoverage,
+  isDeliveryEligibleForTotals,
+  resolveCanonicalAssignedWeightKg,
+  sumDecimals,
+  type P5CampaignCoverage,
+} from '@app/shared'
 import type {
   Campaign,
   CampaignCoverage,
@@ -61,21 +70,22 @@ export function coverageSummary(coverage: CampaignCoverage[], names: Names): str
     .join(' · ')
 }
 
+function toSharedCoverage(coverage: CampaignCoverage[]): P5CampaignCoverage[] {
+  return coverage.flatMap<P5CampaignCoverage>((c) =>
+    c.parcelIds === null
+      ? [{ propertyId: c.propertyId, parcelId: null }]
+      : c.parcelIds.map((parcelId) => ({ propertyId: c.propertyId, parcelId })),
+  )
+}
+
 /** Whether a work or delivery area lies inside the coverage. Whole-property work needs whole-property coverage. */
 export function areaInCoverage(coverage: CampaignCoverage[], area: WorkArea): boolean {
-  const entry = coverage.find((c) => c.propertyId === area.propertyId)
-  if (!entry) return false
-  if (entry.parcelIds === null) return true
-  return area.parcelId !== null && entry.parcelIds.includes(area.parcelId)
+  return isAreaInCampaignCoverage(toSharedCoverage(coverage), area)
 }
 
 /** Properties where the whole property and one of its parcels are both chosen (BR-007). */
 export function duplicateCoverage(coverage: CampaignCoverage[]): ID[] {
-  const seen = new Map<ID, CampaignCoverage[]>()
-  for (const c of coverage) seen.set(c.propertyId, [...(seen.get(c.propertyId) ?? []), c])
-  return [...seen.entries()]
-    .filter(([, entries]) => entries.length > 1 && entries.some((e) => e.parcelIds === null))
-    .map(([id]) => id)
+  return findDuplicateWholeAndParcelCoverage(toSharedCoverage(coverage))
 }
 
 export interface ExecutionConflict {
@@ -91,21 +101,21 @@ export interface ExecutionConflict {
  * never releases In progress coverage, so archived campaigns count too.
  */
 export function executionConflicts(campaignId: ID, coverage: CampaignCoverage[], all: Campaign[]): ExecutionConflict[] {
-  const conflicts: ExecutionConflict[] = []
-  for (const other of all) {
-    if (other.id === campaignId || other.status !== 'in_progress') continue
-    for (const mine of coverage) {
-      const theirs = other.coverage.find((c) => c.propertyId === mine.propertyId)
-      if (!theirs) continue
-      if (mine.parcelIds === null || theirs.parcelIds === null) {
-        conflicts.push({ campaign: other, propertyId: mine.propertyId, parcelIds: mine.parcelIds ?? theirs.parcelIds })
-      } else {
-        const shared = mine.parcelIds.filter((id) => theirs.parcelIds!.includes(id))
-        if (shared.length > 0) conflicts.push({ campaign: other, propertyId: mine.propertyId, parcelIds: shared })
-      }
-    }
-  }
-  return conflicts
+  const byId = new Map(all.map((c) => [c.id, c]))
+  return findCampaignExecutionConflicts(
+    campaignId,
+    toSharedCoverage(coverage),
+    all.map((c) => ({
+      id: c.id,
+      name: c.name,
+      lifecycleStatus: c.status,
+      coverage: toSharedCoverage(c.coverage),
+    })),
+  ).map((conflict) => ({
+    campaign: byId.get(conflict.conflictingCampaignId)!,
+    propertyId: conflict.propertyId,
+    parcelIds: conflict.parcelIds,
+  }))
 }
 
 export function describeConflict(conflict: ExecutionConflict, names: Names): string {
@@ -158,21 +168,23 @@ export interface CampaignTotals {
 }
 
 export function campaignTotals(campaignId: ID, deliveries: Delivery[], tickets: WeighingTicket[]): CampaignTotals {
-  const counted = deliveries.filter((d) => d.campaignId === campaignId && d.status === 'delivered')
+  const counted = deliveries.filter(
+    (d) => d.campaignId === campaignId && isDeliveryEligibleForTotals({ deliveryStatus: d.status }),
+  )
   const ticketOf = new Map(tickets.map((t) => [t.deliveryId, t]))
-  let sum = 0
-  let known = 0
+  const knownWeights: string[] = []
   for (const d of counted) {
-    const kg = ticketOf.get(d.id)?.assignedKg
-    if (kg !== null && kg !== undefined) {
-      sum += kg
-      known += 1
+    const canonicalKg = resolveCanonicalAssignedWeightKg({
+      assignedWeightKg: ticketOf.get(d.id)?.assignedKg,
+    })
+    if (canonicalKg !== null) {
+      knownWeights.push(canonicalKg)
     }
   }
   return {
     counted: counted.length,
-    assignedKg: known > 0 ? sum : null,
-    missingWeight: counted.length - known,
+    assignedKg: knownWeights.length > 0 ? Number(sumDecimals(knownWeights)) : null,
+    missingWeight: counted.length - knownWeights.length,
     notAccepted: counted.filter((d) => d.sync !== 'accepted').length,
   }
 }

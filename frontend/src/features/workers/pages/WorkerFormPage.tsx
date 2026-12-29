@@ -9,6 +9,7 @@ import { Field } from '../../../components/ui/Field'
 import { TextInput } from '../../../components/ui/TextInput'
 import { Select } from '../../../components/ui/Select'
 import { Checkbox } from '../../../components/ui/Checkbox'
+import { TextArea } from '../../../components/ui/TextArea'
 import { InlineAlert } from '../../../components/ui/InlineAlert'
 import { ConfirmSheet } from '../../../components/ui/ConfirmSheet'
 import { ErrorState } from '../../../components/ui/ErrorState'
@@ -23,8 +24,6 @@ import { DuplicatesSheet } from '../components/DuplicatesSheet'
 import { findPossibleDuplicates, type PossibleDuplicate } from '../lib/duplicates'
 import { countryName, countryOptions, documentTypeLabels } from '../lib/workerText'
 
-const NO_DOCUMENT = 'none'
-
 interface Values {
   fullName: string
   phone: string
@@ -32,27 +31,24 @@ interface Values {
   docType: string
   idNumber: string
   country: string
-  isDriver: boolean
+  notes: string
   canOperateMachinery: boolean
 }
 
-type Errors = Partial<Record<'fullName' | 'phone' | 'docType' | 'idNumber', string>>
+type Errors = Partial<Record<'fullName' | 'phone' | 'docType' | 'idNumber' | 'country', string>>
 
-const docTypeOptions = [
-  ...(['DNI', 'NIE', 'NIF', 'passport', 'other'] as IdDocumentType[]).map((value) => ({ value, label: documentTypeLabels[value] })),
-  { value: NO_DOCUMENT, label: 'No document recorded' },
-]
+const docTypeOptions = (['DNI', 'NIE', 'NIF', 'passport', 'other'] as IdDocumentType[]).map((value) => ({ value, label: documentTypeLabels[value] }))
 
-const emptyValues: Values = { fullName: '', phone: '', docType: '', idNumber: '', country: '', isDriver: false, canOperateMachinery: false }
+const emptyValues: Values = { fullName: '', phone: '', docType: '', idNumber: '', country: '', notes: '', canOperateMachinery: false }
 
 function valuesOf(worker: Worker): Values {
   return {
     fullName: worker.fullName,
     phone: worker.phone ?? '',
-    docType: worker.idDocumentType ?? (worker.idNumber ? '' : NO_DOCUMENT),
+    docType: worker.idDocumentType ?? '',
     idNumber: worker.idNumber ?? '',
     country: worker.country ?? '',
-    isDriver: worker.isDriver,
+    notes: worker.notes ?? '',
     canOperateMachinery: worker.canOperateMachinery,
   }
 }
@@ -60,23 +56,25 @@ function valuesOf(worker: Worker): Values {
 function validate(v: Values): Errors {
   const errors: Errors = {}
   if (!v.fullName.trim()) errors.fullName = "Enter the worker's full name."
-  if (v.phone.trim() && !/^\+?[\d\s().-]{6,}$/.test(v.phone.trim())) errors.phone = 'Use digits only, with an optional + and spaces, e.g. +34 600 000 001.'
-  const hasNumber = v.idNumber.trim() !== ''
-  if (hasNumber && (v.docType === '' || v.docType === NO_DOCUMENT)) errors.docType = 'Choose the type of document for this number.'
-  if (!hasNumber && v.docType !== '' && v.docType !== NO_DOCUMENT) errors.idNumber = 'Enter the document number, or choose “No document recorded”.'
+  if (!v.phone.trim()) errors.phone = 'Enter a phone number.'
+  else if (!/^\+?[\d\s().-]{6,}$/.test(v.phone.trim())) errors.phone = 'Use digits only, with an optional + and spaces, e.g. +34 600 000 001.'
+  if (!v.docType) errors.docType = 'Choose the type of document.'
+  if (!v.idNumber.trim()) errors.idNumber = 'Enter the document number.'
+  if (!v.country) errors.country = 'Choose the issuing country.'
   return errors
 }
 
 /** Values the user typed, cleaned only at the edges; the document number keeps its letters and leading zeros. */
 function fieldsOf(v: Values) {
-  const docType = v.docType === '' || v.docType === NO_DOCUMENT ? null : (v.docType as IdDocumentType)
+  const docType = v.docType as IdDocumentType
   return {
     fullName: v.fullName.trim().replace(/\s+/g, ' '),
     phone: v.phone.trim() || null,
     idDocumentType: docType,
-    idNumber: docType ? v.idNumber.trim() : null,
-    country: v.country || null,
-    isDriver: v.isDriver,
+    idNumber: v.idNumber.trim(),
+    country: v.country,
+    notes: v.notes.trim() || null,
+    isDriver: false,
     canOperateMachinery: v.canOperateMachinery,
   }
 }
@@ -172,7 +170,7 @@ function WorkerForm({ worker, initial }: { worker?: Worker; initial: Values }) {
     const found = validate(values)
     setErrors(found)
     if (Object.values(found).some(Boolean)) {
-      const first = (['fullName', 'phone', 'docType', 'idNumber'] as const).find((k) => found[k])
+      const first = (['fullName', 'phone', 'docType', 'idNumber', 'country'] as const).find((k) => found[k])
       document.getElementById(`worker-${first}`)?.focus()
       return
     }
@@ -235,25 +233,25 @@ function WorkerForm({ worker, initial }: { worker?: Worker; initial: Values }) {
         </Field>
 
         <p className="mt-1 font-display text-section font-bold">Identification</p>
-        <Field label="Document type" error={errors.docType} id="worker-docType">
+        <Field label="Document type" required error={errors.docType} id="worker-docType">
           <Select options={docTypeOptions} value={values.docType} onChange={(v) => set('docType', v)} placeholder="Choose a document type" disabled={locked} />
         </Field>
         <Field
           label="Document number"
           error={errors.idNumber}
           id="worker-idNumber"
+          required
           hint="Type it exactly as on the document, with letters and leading zeros. It isn't verified."
         >
           <TextInput
             value={values.idNumber}
             onChange={(e) => set('idNumber', e.target.value)}
-            disabled={values.docType === NO_DOCUMENT}
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
           />
         </Field>
-        <Field label="Issuing country" id="worker-country">
+        <Field label="Issuing country" required error={errors.country} id="worker-country">
           <Select
             options={
               values.country && !countryOptions.some((o) => o.value === values.country)
@@ -267,11 +265,14 @@ function WorkerForm({ worker, initial }: { worker?: Worker; initial: Values }) {
           />
         </Field>
 
+        <Field label="Profile notes" hint="Optional notes about this worker.">
+          <TextArea value={values.notes} onChange={(event) => set('notes', event.target.value)} rows={3} maxLength={1000} disabled={locked} />
+        </Field>
+
         <p className="mt-1 font-display text-section font-bold">Capabilities</p>
         <div className="flex flex-col">
-          <Checkbox checked={values.isDriver} onChange={(v) => set('isDriver', v)} label="Can drive" disabled={locked} />
           <Checkbox checked={values.canOperateMachinery} onChange={(v) => set('canOperateMachinery', v)} label="Operates machinery" disabled={locked} />
-          <p className="text-small text-muted">Capabilities help when planning. They don't certify the worker or record work done.</p>
+          <p className="text-small text-muted">This capability helps when planning. It doesn't certify the worker or record work done.</p>
         </div>
       </fieldset>
 

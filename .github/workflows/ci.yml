@@ -41,6 +41,9 @@ jobs:
       - name: Verify the PWA installation files
         if: matrix.workspace == 'frontend'
         run: npm run test:pwa -w frontend
+      - name: Run shared unit tests
+        if: matrix.workspace == 'shared'
+        run: npm test -w shared
       - name: Run backend unit tests
         if: matrix.workspace == 'backend'
         run: npm test -w backend
