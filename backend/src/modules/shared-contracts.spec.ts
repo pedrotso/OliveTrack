@@ -73,21 +73,8 @@ describe("@app/shared server-side parity (P2.3)", () => {
     expect(ok.ok).toBe(true);
 
     const unsupported = validateSyncPushRequest({
-      clientVersion: "2020.01.0",
       payloadVersion: "2020-01-v1",
-      deviceId: "server-test-device",
-      operations: [
-        {
-          operationId: OP_1,
-          entityType: "delivery",
-          entityId: DEL_1,
-          operationKind: "create",
-          baseRevision: null,
-          dependsOn: [],
-          recordedAt: "2026-12-14T12:00:00Z",
-          payload: { destinationName: "Coop" },
-        },
-      ],
+      legacyBody: true,
     });
     expect(unsupported.ok).toBe(false);
     if (!unsupported.ok) {

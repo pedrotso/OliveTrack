@@ -126,22 +126,6 @@ export const weighingTicketUpsertSchema = z
     },
   )
 
-export const tareDeductionModeSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('none') }),
-  z.object({ mode: z.literal('kg'), kg: nonNegativeDecimalSchema }),
-  z.object({
-    mode: z.literal('percent'),
-    percent: p5DecimalSchema.refine(
-      (v) => {
-        const scaled = parseDecimalScaled(v)
-        return scaled >= 0n && scaled <= 100n * 10_000_000_000n
-      },
-      { message: 'Tare percentage must be between 0 and 100.' },
-    ),
-  }),
-  z.object({ mode: z.literal('monetary'), eur: moneyDecimalSchema }),
-])
-
 export const ticketAdjustmentCreateSchema = z
   .object({
     id: p5IdSchema.optional(),
@@ -189,7 +173,6 @@ export const ticketValuationUpdateSchema = z.object({
   reclassificationConfirmed: z.boolean().optional().default(false),
 })
 
-export type TareDeductionInput = z.infer<typeof tareDeductionModeSchema>
 export type DeliveryCreate = z.infer<typeof deliveryCreateSchema>
 export type DeliveryUpdate = z.infer<typeof deliveryUpdateSchema>
 export type DeliveryArrivalConfirm = z.infer<typeof deliveryArrivalConfirmSchema>

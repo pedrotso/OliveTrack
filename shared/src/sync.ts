@@ -162,32 +162,49 @@ export type SyncPushValidationResult =
       error: UnsupportedPayloadVersionErrorResponse | ValidationErrorResponse
     }
 
+const syncPayloadVersionHeaderSchema = z.object({
+  payloadVersion: z.string().trim().min(1),
+})
+
+function checkUnsupportedPayloadVersion(
+  rawInput: unknown,
+  contextLabel: string,
+): UnsupportedPayloadVersionErrorResponse | null {
+  const header = syncPayloadVersionHeaderSchema.safeParse(rawInput)
+  if (!header.success) {
+    return null
+  }
+  if (!isSupportedPayloadVersion(header.data.payloadVersion)) {
+    return {
+      code: 'UNSUPPORTED_PAYLOAD_VERSION',
+      message: `Payload version '${header.data.payloadVersion}' is no longer supported for ${contextLabel}. Pending local proposals are preserved for refresh/recovery.`,
+      receivedPayloadVersion: header.data.payloadVersion,
+      supportedPayloadVersions: SUPPORTED_PAYLOAD_VERSIONS,
+      minSupportedClientVersion: MIN_SUPPORTED_CLIENT_VERSION,
+      recoveryAction: 'refresh_and_recover',
+    }
+  }
+  return null
+}
+
 /**
- * Validates both envelope payloadVersion compatibility (REL-07 recoverable rejection)
- * and Zod schema shape for sync push payloads without touching server state.
+ * Validates envelope payloadVersion compatibility first (REL-07 recoverable rejection
+ * even when an older client sends an obsolete payload shape), then validates the
+ * full Zod schema shape without touching server state.
  */
 export function validateSyncPushRequest(
   rawBody: unknown,
 ): SyncPushValidationResult {
+  const versionError = checkUnsupportedPayloadVersion(rawBody, 'push')
+  if (versionError) {
+    return { ok: false, error: versionError }
+  }
+
   const parsed = syncPushRequestSchema.safeParse(rawBody)
   if (!parsed.success) {
     return {
       ok: false,
       error: toValidationErrorResponse(parsed.error, 'Invalid sync push request.'),
-    }
-  }
-
-  if (!isSupportedPayloadVersion(parsed.data.payloadVersion)) {
-    return {
-      ok: false,
-      error: {
-        code: 'UNSUPPORTED_PAYLOAD_VERSION',
-        message: `Payload version '${parsed.data.payloadVersion}' is no longer supported. Pending local proposals are preserved for refresh/recovery.`,
-        receivedPayloadVersion: parsed.data.payloadVersion,
-        supportedPayloadVersions: SUPPORTED_PAYLOAD_VERSIONS,
-        minSupportedClientVersion: MIN_SUPPORTED_CLIENT_VERSION,
-        recoveryAction: 'refresh_and_recover',
-      },
     }
   }
 
@@ -202,25 +219,16 @@ export function validateSyncPullQuery(
       ok: false
       error: UnsupportedPayloadVersionErrorResponse | ValidationErrorResponse
     } {
+  const versionError = checkUnsupportedPayloadVersion(rawQuery, 'pull')
+  if (versionError) {
+    return { ok: false, error: versionError }
+  }
+
   const parsed = syncPullQuerySchema.safeParse(rawQuery)
   if (!parsed.success) {
     return {
       ok: false,
       error: toValidationErrorResponse(parsed.error, 'Invalid sync pull query.'),
-    }
-  }
-
-  if (!isSupportedPayloadVersion(parsed.data.payloadVersion)) {
-    return {
-      ok: false,
-      error: {
-        code: 'UNSUPPORTED_PAYLOAD_VERSION',
-        message: `Payload version '${parsed.data.payloadVersion}' is no longer supported for pull.`,
-        receivedPayloadVersion: parsed.data.payloadVersion,
-        supportedPayloadVersions: SUPPORTED_PAYLOAD_VERSIONS,
-        minSupportedClientVersion: MIN_SUPPORTED_CLIENT_VERSION,
-        recoveryAction: 'refresh_and_recover',
-      },
     }
   }
 

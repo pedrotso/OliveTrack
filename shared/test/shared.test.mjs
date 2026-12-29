@@ -5,7 +5,6 @@ import {
   CURRENT_PAYLOAD_VERSION,
   MAX_STORED_FILE_BYTES,
   attendanceBatchSaveSchema,
-  calculateNetWeightAfterSingleTare,
   calculatePeriodWorkedMinutes,
   computeCampaignIndicators,
   computeWorkerActivity,
@@ -14,6 +13,7 @@ import {
   formatHoursAndMinutes,
   parseWithSchema,
   resolveBusinessDate,
+  resolveCanonicalAssignedWeightKg,
   sourceAttachmentCreateSchema,
   storedFileUploadMetaSchema,
   sumDecimals,
@@ -198,6 +198,14 @@ describe('Shared Zod Contracts & Validation Errors (P2.3)', () => {
     assert.equal(unsupportedPush.error.code, 'UNSUPPORTED_PAYLOAD_VERSION')
     assert.equal(unsupportedPush.error.recoveryAction, 'refresh_and_recover')
 
+    // Old client with obsolete/incompatible payload shape must still yield UNSUPPORTED_PAYLOAD_VERSION first
+    const obsoleteShapePush = validateSyncPushRequest({
+      payloadVersion: '2024-01-v1',
+      legacyItems: [{ id: 123 }],
+    })
+    assert.equal(obsoleteShapePush.ok, false)
+    assert.equal(obsoleteShapePush.error.code, 'UNSUPPORTED_PAYLOAD_VERSION')
+
     const unsupportedPull = validateSyncPullQuery({
       sinceCursor: '0',
       clientVersion: '2024.01.0',
@@ -206,6 +214,13 @@ describe('Shared Zod Contracts & Validation Errors (P2.3)', () => {
     })
     assert.equal(unsupportedPull.ok, false)
     assert.equal(unsupportedPull.error.code, 'UNSUPPORTED_PAYLOAD_VERSION')
+
+    const obsoleteShapePull = validateSyncPullQuery({
+      payloadVersion: '2024-01-v1',
+      legacyCursor: 'abc',
+    })
+    assert.equal(obsoleteShapePull.ok, false)
+    assert.equal(obsoleteShapePull.error.code, 'UNSUPPORTED_PAYLOAD_VERSION')
   })
 
   it('validates property permissions pairing and mandatory insurance operation', () => {
@@ -371,36 +386,12 @@ describe('Shared Calculation Rules (Section 6.4, BR-019, BR-020, BR-032..038)', 
     assert.equal(formatHoursAndMinutes(480), '8 h')
   })
 
-  it('preserves decimal precision for weights, tare modes, and EUR sums', () => {
+  it('preserves decimal precision for canonical assigned weights and EUR sums (BR-032)', () => {
     assert.equal(sumDecimals(['0.1', '0.2']), '0.3')
     assert.equal(decimalFromCents(10n + 20n), '0.30')
-
-    assert.deepEqual(
-      calculateNetWeightAfterSingleTare('5000', '1200', { mode: 'kg', kg: '150.5' }),
-      {
-        netWeightBeforeTareKg: '3800',
-        cleanNetWeightKg: '3649.5',
-        monetaryDeductionEur: null,
-      },
-    )
-
-    assert.deepEqual(
-      calculateNetWeightAfterSingleTare('5000', '1000', { mode: 'percent', percent: '5' }),
-      {
-        netWeightBeforeTareKg: '4000',
-        cleanNetWeightKg: '3800',
-        monetaryDeductionEur: null,
-      },
-    )
-
-    assert.deepEqual(
-      calculateNetWeightAfterSingleTare('5000', '1000', { mode: 'monetary', eur: '45.50' }),
-      {
-        netWeightBeforeTareKg: '4000',
-        cleanNetWeightKg: '4000',
-        monetaryDeductionEur: '45.50',
-      },
-    )
+    assert.equal(resolveCanonicalAssignedWeightKg({ assignedWeightKg: '929.5000' }), '929.5')
+    assert.equal(resolveCanonicalAssignedWeightKg({ assignedWeightKg: null }), null)
+    assert.equal(resolveCanonicalAssignedWeightKg({ assignedWeightKg: '0' }), null)
   })
 
   it('computes campaign indicators, weighted yield 19.33%, BR-038 filtering, and financial totals', () => {
