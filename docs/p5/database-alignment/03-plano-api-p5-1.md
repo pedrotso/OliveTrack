@@ -12,23 +12,24 @@ Este documento é um plano, não uma especificação final de rotas nem uma impl
 - [x] Fundação inicial de schemas/tipos partilhados em `shared/src/p5.ts` e migration `20261229010000_p5_domain_contracts` implementadas no commit `d4e5566`.
 - [x] A fatia vertical de trabalhadores tem handlers Nest, DTOs ligados aos schemas partilhados, operações Prisma e testes.
 - [x] A fatia de propriedades/parcelas tem handlers Nest, DTOs ligados aos schemas partilhados, operações Prisma, grants e testes.
+- [x] A fatia de campanhas/coberturas tem handlers Nest, DTOs ligados aos schemas partilhados, operações Prisma, grants scoped e testes.
 - [ ] Os restantes domínios P5 ainda não têm handlers CRUD/DTOs ligados aos schemas; auth/workspace têm de ser aplicados por endpoint.
 - [ ] Nenhuma screen P5 foi ligada à API nesta etapa; mock/repository e outbox continuam por adaptar.
-- [x] Fatias de trabalhadores e propriedades/parcelas implementadas, incluindo autorização e revisão otimista.
-- [ ] Próxima fatia recomendada: API online de campanhas/coberturas; manter sync e migração de screens fora do âmbito até os domínios online estarem definidos.
+- [x] Fatias de trabalhadores, propriedades/parcelas e campanhas/coberturas implementadas, incluindo autorização e revisão otimista.
+- [x] API online de campanhas/coberturas implementada; próxima fatia recomendada: planeamento online. Manter sync e migração de screens fora do âmbito até os domínios online estarem definidos.
 
 ## Estado atual verificado
 
 - `backend/src/modules/auth/auth.controller.ts` expõe registo, verificação de email, login/logout, `/auth/me`, revalidação e password. Rotas privadas usam `AuthGuard` e recebem `AuthenticatedRequest` com sessão/identidade.
 - `backend/src/modules/workspace/access-policy.guard.ts` valida UUID do workspace, autenticação e membership/owner/grant. Decorators disponíveis: `RequireWorkspaceOwner`, `RequireWorkspaceMember` e `RequireWorkspaceOperation`.
 - `backend/src/modules/auth/auth.permissions.ts` já define operações relevantes: `property.consult`, `parcel.consult`, `campaign.consult`, `worker.consult`, `work_plan.consult`, `work_plan.create`, `work_plan.edit`; e operações privilegiadas `property.manage`, `parcel.manage`, `worker.create`, `worker.update`, `campaign.create`, `campaign.coverage.manage`, `campaign.lifecycle.manage`.
-- `backend/src/modules/worker/` e `property/` implementam handlers/serviços de domínio; `campaign/` e `planning/` continuam sem handlers HTTP de domínio.
+- `backend/src/modules/worker/`, `property/` e `campaign/` implementam handlers/serviços de domínio; `planning/` continua sem handlers HTTP de domínio.
 - `backend/src/modules/sync/sync.controller.ts` só injeta o service; `sync.service.ts` está vazio.
 - As tabelas Prisma para identidade, grants, propriedades, parcelas, campanhas, cobertura, trabalhadores, planos, atribuições e períodos planeados existem na `origin/main` usada como referência. A branch `fix/p5-database-api-plan` também adiciona notas do trabalhador, variedade/método reportados em lotes e metadados da data/referência/observações de valuation.
 - A implementação local do P3.3 cobre IndexedDB e outbox no browser, mas o documento `docs/p3.3-offline-storage.md` descreve P4.2 como consumidor futuro. Não há endpoint de push/pull funcional no módulo sync atual.
 - O commit `d4e5566` adiciona contratos Zod/tipos partilhados iniciais. Estes ainda não substituem todos os tipos mock nem são usados como DTOs dos controllers Nest.
 
-Consequência: a API online de trabalhadores e propriedades/parcelas existe, mas os restantes domínios P5 ainda não estão disponíveis e não há sincronização servidor-cliente funcional.
+Consequência: a API online de trabalhadores, propriedades/parcelas e campanhas/coberturas existe, mas os restantes domínios P5 ainda não estão disponíveis e não há sincronização servidor-cliente funcional.
 
 ## Arquitetura proposta
 
@@ -84,6 +85,15 @@ Os campos finais devem refletir o schema: `textualLocation`, `declaredAreaHa`, `
 - Ações de ciclo de vida distintas, por exemplo start/close, protegidas por `campaign.lifecycle.manage` e validadas pelo service.
 
 Cobertura total de propriedade e cobertura de parcelas específicas devem ser representadas pelas linhas de `campaign_coverage`. A API valida que propriedade/parcela/campanha pertencem ao mesmo workspace, que as parcelas pertencem à propriedade e que não há combinações duplicadas/incoerentes.
+
+#### Implementado nesta fatia
+
+- `GET /workspace/:workspaceId/campaigns` e `GET .../:campaignId` aplicam `campaign.consult`; resultados de managers limitam as campanhas e linhas de cobertura às propriedades autorizadas.
+- `POST` requer `campaign.create` e `campaign.coverage.manage` em cada propriedade coberta. `PATCH` usa `baseRevision`, só permite editar campanhas planeadas e requer `campaign.coverage.manage` em toda a cobertura atual e proposta.
+- Alterações de cobertura e campos da campanha são transacionais. A cobertura exige pelo menos uma entrada, não admite duplicados nem a combinação de propriedade inteira com parcelas da mesma propriedade.
+- Cada propriedade e parcela é validada no workspace; recursos ausentes, arquivados ou parcelas de outra propriedade são rejeitados. Start/close são operações separadas e exigem `campaign.lifecycle.manage` em toda a cobertura; start/close e edição respeitam a revisão.
+- `campaign.spec.ts`, `p5-contracts.test.ts` e `campaign.integration.test.cjs` cobrem fluxos aceites e recusados, incluindo grants incompletos, exposição parcial de cobertura, parcela errada, revisão obsoleta e lifecycle inválido.
+- `npm run test:integration -w backend` executa os testes de campanhas, propriedades/parcelas e health contra uma base descartável migrada por PostgreSQL 16.
 
 ### Trabalhadores
 
@@ -154,7 +164,7 @@ O plano de alinhamento em `02-plano-alinhamento-p5.md` detalha os ficheiros por 
 ### Serviços de domínio
 
 - Completar `backend/src/modules/property/property.controller.ts` e `property.service.ts`.
-- Completar `backend/src/modules/campaign/campaign.controller.ts` e `campaign.service.ts`.
+- A fatia de campanhas/coberturas está implementada em `backend/src/modules/campaign/`, com controller, DTO, service, grants e testes.
 - Completar `backend/src/modules/worker/worker.controller.ts` e `worker.service.ts`.
 - Completar `backend/src/modules/planning/planning.controller.ts` e `planning.service.ts`.
 - Rever os `*.module.ts` para importar/injetar Prisma e providers de validação necessários, seguindo o módulo existente de autenticação/workspace.
@@ -192,7 +202,7 @@ A API P5.1 pode considerar-se funcional quando propriedades, campanhas/cobertura
 1. [x] Fechar decisões de modelo do documento 01 (campos sem equivalente, drafts e enums).
 2. [x] Criar a fundação inicial dos schemas/tipos compartilhados; [ ] completar contratos de leitura/comando por domínio e DTOs Nest.
 3. [ ] Confirmar/testar política de grants para criação e âmbito de leitura.
-4. [x] Implementar e testar a primeira fatia online de trabalhadores; [ ] aplicar o padrão aos outros domínios com revisão e autorização.
+4. [x] Implementar e testar as fatias online de trabalhadores, propriedades/parcelas e campanhas/coberturas; [ ] aplicar o padrão aos outros domínios com revisão e autorização.
 5. [ ] Integrar frontend por domínio, começando por propriedades/parcelas, campanhas/coberturas, trabalhadores e depois planeamento.
 6. [ ] Implementar batch sync transversal usando as mesmas regras dos comandos online.
 7. [ ] Ligar IndexedDB/outbox e validar fluxos online/offline.

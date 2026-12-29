@@ -106,6 +106,41 @@ export const p5CampaignCoverageSchema = z.object({
   parcelId: p5IdSchema.nullable(),
 })
 
+export const p5CampaignCoverageListSchema = z.array(p5CampaignCoverageSchema).min(1)
+  .superRefine((coverage, ctx) => {
+    const seen = new Set<string>()
+    const propertiesWithWholeCoverage = new Set<string>()
+    const propertiesWithParcelCoverage = new Set<string>()
+
+    coverage.forEach((item, index) => {
+      const key = `${item.propertyId}:${item.parcelId ?? 'all'}`
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [index],
+          message: 'Campaign coverage entries must be unique.',
+        })
+      }
+      seen.add(key)
+
+      if (item.parcelId === null) {
+        propertiesWithWholeCoverage.add(item.propertyId)
+      } else {
+        propertiesWithParcelCoverage.add(item.propertyId)
+      }
+    })
+
+    for (const propertyId of propertiesWithWholeCoverage) {
+      if (propertiesWithParcelCoverage.has(propertyId)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [],
+          message: 'A property cannot have both whole-property and parcel coverage.',
+        })
+      }
+    }
+  })
+
 export const p5CampaignSchema = z.object({
   ...recordFields,
   name: z.string().trim().min(1),
@@ -115,6 +150,31 @@ export const p5CampaignSchema = z.object({
   archivedAt: p5DateTimeSchema.nullable(),
   lifecycleStatus: campaignStatusSchema,
   coverage: z.array(p5CampaignCoverageSchema),
+})
+
+export const p5CampaignCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  plannedStartDate: p5DateSchema,
+  coverage: p5CampaignCoverageListSchema,
+})
+
+export const p5CampaignUpdateSchema = z.object({
+  baseRevision: p5RevisionSchema,
+  name: z.string().trim().min(1).optional(),
+  plannedStartDate: p5DateSchema.optional(),
+  coverage: p5CampaignCoverageListSchema.optional(),
+}).refine((campaign) => Object.keys(campaign).some((key) => key !== 'baseRevision'), {
+  message: 'At least one campaign field must be provided.',
+})
+
+export const p5CampaignStartSchema = z.object({
+  baseRevision: p5RevisionSchema,
+  actualStartDate: p5DateSchema,
+})
+
+export const p5CampaignCloseSchema = z.object({
+  baseRevision: p5RevisionSchema,
+  actualEndDate: p5DateSchema,
 })
 
 const p5WorkerWriteFieldsSchema = z.object({
@@ -406,6 +466,11 @@ export type P5Parcel = z.infer<typeof p5ParcelSchema>
 export type P5ParcelCreate = z.infer<typeof p5ParcelCreateSchema>
 export type P5ParcelUpdate = z.infer<typeof p5ParcelUpdateSchema>
 export type P5Campaign = z.infer<typeof p5CampaignSchema>
+export type P5CampaignCoverage = z.infer<typeof p5CampaignCoverageSchema>
+export type P5CampaignCreate = z.infer<typeof p5CampaignCreateSchema>
+export type P5CampaignUpdate = z.infer<typeof p5CampaignUpdateSchema>
+export type P5CampaignStart = z.infer<typeof p5CampaignStartSchema>
+export type P5CampaignClose = z.infer<typeof p5CampaignCloseSchema>
 export type P5Worker = z.infer<typeof p5WorkerSchema>
 export type P5WorkerCreate = z.infer<typeof p5WorkerCreateSchema>
 export type P5WorkerUpdate = z.infer<typeof p5WorkerUpdateSchema>

@@ -11,7 +11,7 @@ O plano não inclui ainda o SQL de dados de demonstração. Esse ficheiro é uma
 - [x] Markdown 1 revisto; decisões de alinhamento incorporadas neste plano.
 - [x] Fundação inicial das Fases 0–1 implementada e enviada no commit `d4e5566` (`feat(shared): add validated P5 domain contracts`).
 - [ ] Fase 1 completa: contratos de escrita/leitura dos restantes domínios, validação dos fixtures e migração dos consumidores ainda faltam; DTOs de trabalhadores e propriedades/parcelas já foram ligados aos contratos partilhados.
-- [x] Fatias verticais online de trabalhadores e propriedades/parcelas implementadas; [ ] completar Fase 2 nos restantes domínios e iniciar Fases 3–5.
+- [x] Fatias verticais online de trabalhadores, propriedades/parcelas e campanhas/coberturas implementadas; [ ] completar Fase 2 nos restantes domínios e iniciar Fases 3–5.
 - [ ] Confirmar se `origin/main` avançou antes de começar a próxima implementação.
 
 ## Princípios de implementação
@@ -73,7 +73,7 @@ O plano não inclui ainda o SQL de dados de demonstração. Esse ficheiro é uma
 
 ## Fase 2 — camada de dados e API
 
-**Estado: parcial.** As fatias de trabalhadores e propriedades/parcelas estão implementadas; os outros domínios e integração frontend continuam pendentes.
+**Estado: parcial.** As fatias de trabalhadores, propriedades/parcelas e campanhas/coberturas estão implementadas; os outros domínios e integração frontend continuam pendentes.
 
 Começar por uma fatia vertical de trabalhadores: consultas/criação/edição autenticadas, validação pelo contrato partilhado, autorização de workspace/grants, transação Prisma quando necessária e testes de controller/service. Proteger explicitamente leitura/edição de `Worker.notes`; depois repetir o padrão nos outros domínios.
 
@@ -88,7 +88,8 @@ Começar por uma fatia vertical de trabalhadores: consultas/criação/edição a
 
 - `backend/src/modules/worker/`: implementados consulta, criação, edição com revisão e arquivo, usando contratos partilhados e autorização de workspace/grants/disponibilidade.
 - `backend/src/modules/property/`: implementados consulta/criação/edição/arquivo de propriedades e consulta/criação/edição/arquivo de parcelas, com grants por propriedade e revisão. Criação de propriedade é owner-only por não existir `propertyId` para um grant scoped; testes unitários e de integração PostgreSQL cobrem os caminhos autorizados e recusados.
-- `backend/src/modules/campaign/`, `planning/`, `attendance/`, `delivery/`, `document/`, `indicator/` e `sync/`: implementar endpoints e serviços de leitura/escrita, validação, transações e autorização. Os controllers desses domínios continuam sem handlers de domínio.
+- `backend/src/modules/campaign/`: implementadas listagem/detalhe, criação/edição com cobertura normalizada e ações start/close, com grants por propriedade, revisão otimista e testes unitários/PostgreSQL.
+- `backend/src/modules/planning/`, `attendance/`, `delivery/`, `document/`, `indicator/` e `sync/`: implementar endpoints e serviços de leitura/escrita, validação, transações e autorização. Os controllers desses domínios continuam sem handlers de domínio.
 - `backend/src/modules/workspace/`: fornecer workspace ativo, membership e grants eficazes sem expor listas mock de permissões.
 - `backend/src/modules/auth/`: usar a sessão real do utilizador e ligar a identidade aos comandos protegidos.
 - `backend/src/prisma/`: centralizar acesso/transações Prisma e mapear constraints/erros para respostas de domínio estáveis.
@@ -168,7 +169,7 @@ Começar por uma fatia vertical de trabalhadores: consultas/criação/edição a
 
 1. [x] Resolver as decisões de campos sem equivalente no Markdown 1.
 2. [x] Implementar a fundação inicial de contratos partilhados e a migration aprovada; [ ] terminar contratos de todos os domínios e DTOs.
-3. [x] Confirmar a branch contra a `main` atual e implementar/testar operações e autorização para trabalhadores e propriedades/parcelas; [ ] continuar a fatia online nos restantes domínios.
+3. [x] Confirmar a branch contra a `main` atual e implementar/testar operações e autorização para trabalhadores, propriedades/parcelas e campanhas/coberturas; [ ] continuar a fatia online nos restantes domínios.
 4. [ ] Substituir os tipos mock na camada de dados e ligar leituras/escritas das screens por domínio.
 5. [ ] Adaptar IndexedDB, outbox e upload; manter o mock repository como fixture válida do mesmo contrato.
 6. [ ] Atualizar componentes dependentes de status/sync e retirar o caminho de auth de demonstração do fluxo autenticado real.

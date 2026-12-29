@@ -19,7 +19,7 @@ Este documento compara o contrato de dados usado pelas screens P5 com o schema P
 - Schema de referência: `backend/prisma/schema.prisma` em `origin/main` (`f3b3d04`, após o PR #40). A extensão P5 está na migration forward desta branch.
 - Módulos da API: `backend/src/modules/`.
 
-A comparação inicial foi feita na branch `fix/p5-database-api-plan`, no commit `d4e5566`, baseada no baseline `origin/main` (`f3b3d04`). O baseline inclui a UI P5 integrada no PR #37, autenticação/autorização do PR #38 e armazenamento offline do PR #39, com a correção da outbox do PR #40. O commit `d4e5566` adicionou contratos partilhados e a migration inicial de alinhamento; `b88d1bf` implementou a API de trabalhadores. A API de propriedades/parcelas foi implementada na fatia atual; campanhas e restantes domínios continuam sem handlers CRUD e o módulo de sync não fornece push/pull. Adaptar o frontend ao schema exige contratos e operações API: o schema, por si só, não disponibiliza dados às screens.
+A comparação inicial foi feita na branch `fix/p5-database-api-plan`, no commit `d4e5566`, baseada no baseline `origin/main` (`f3b3d04`). O baseline inclui a UI P5 integrada no PR #37, autenticação/autorização do PR #38 e armazenamento offline do PR #39, com a correção da outbox do PR #40. Os commits `b88d1bf` e `27c7305` implementaram as APIs de trabalhadores e propriedades/parcelas. A API online de campanhas/coberturas foi implementada depois; os outros domínios continuam sem handlers e o módulo sync não fornece push/pull. Adaptar o frontend ao schema exige contratos e operações API: o schema, por si só, não disponibiliza dados às screens.
 
 ## Diferenças gerais
 

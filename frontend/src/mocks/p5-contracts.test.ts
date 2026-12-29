@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   p5ParcelCreateSchema,
   p5ParcelUpdateSchema,
+  p5CampaignCreateSchema,
+  p5CampaignUpdateSchema,
   p5PropertyCreateSchema,
   p5PropertyUpdateSchema,
   p5TicketValuationCreateSchema,
@@ -66,6 +68,31 @@ describe('shared P5 contracts', () => {
     })
     expect(p5PropertyUpdateSchema.safeParse({ baseRevision: 1 }).success).toBe(false)
     expect(p5ParcelUpdateSchema.safeParse({ baseRevision: 1 }).success).toBe(false)
+  })
+
+  it('requires valid, non-overlapping campaign coverage and a non-empty update', () => {
+    const propertyId = '00000000-0000-4000-8000-000000000001'
+    const parcelId = '00000000-0000-4000-8000-000000000002'
+    const input = {
+      name: 'Harvest 2026',
+      plannedStartDate: '2026-10-01',
+      coverage: [{ propertyId, parcelId: null }],
+    }
+
+    expect(p5CampaignCreateSchema.safeParse(input).success).toBe(true)
+    expect(p5CampaignCreateSchema.safeParse({ ...input, coverage: [] }).success).toBe(false)
+    expect(p5CampaignCreateSchema.safeParse({
+      ...input,
+      coverage: [
+        { propertyId, parcelId: null },
+        { propertyId, parcelId },
+      ],
+    }).success).toBe(false)
+    expect(p5CampaignCreateSchema.safeParse({
+      ...input,
+      coverage: [input.coverage[0], input.coverage[0]],
+    }).success).toBe(false)
+    expect(p5CampaignUpdateSchema.safeParse({ baseRevision: 1 }).success).toBe(false)
   })
 
   it('requires a report date for new valuations but accepts legacy valuations without one', () => {
