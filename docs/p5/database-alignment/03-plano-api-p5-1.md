@@ -6,15 +6,26 @@ Definir o trabalho necessário para ligar as screens P5.1 à base PostgreSQL atr
 
 Este documento é um plano, não uma especificação final de rotas nem uma implementação. Nomes de endpoints e payloads abaixo são propostas para orientar a discussão; os contratos finais devem ser definidos em conjunto com os tipos compartilhados, regras de domínio e plano geral de alinhamento P5.
 
+## Estado em 2026-12-29
+
+- [x] Decisões de alinhamento de dados do documento 01 e plano geral do documento 02 atualizados.
+- [x] Fundação inicial de schemas/tipos partilhados em `shared/src/p5.ts` e migration `20261229010000_p5_domain_contracts` implementadas no commit `d4e5566`.
+- [x] A fatia vertical de trabalhadores tem handlers Nest, DTOs ligados aos schemas partilhados, operações Prisma e testes.
+- [ ] Os restantes domínios P5 ainda não têm handlers CRUD/DTOs ligados aos schemas; auth/workspace têm de ser aplicados por endpoint.
+- [ ] Nenhuma screen P5 foi ligada à API nesta etapa; mock/repository e outbox continuam por adaptar.
+- [x] Fatia vertical de trabalhadores implementada, incluindo consulta, criação, edição/arquivo, autorização de `Worker.notes` e testes.
+- [ ] Próxima fatia recomendada: API online de propriedades/parcelas; manter sync e migração de screens fora do âmbito até os domínios online estarem definidos.
+
 ## Estado atual verificado
 
 - `backend/src/modules/auth/auth.controller.ts` expõe registo, verificação de email, login/logout, `/auth/me`, revalidação e password. Rotas privadas usam `AuthGuard` e recebem `AuthenticatedRequest` com sessão/identidade.
 - `backend/src/modules/workspace/access-policy.guard.ts` valida UUID do workspace, autenticação e membership/owner/grant. Decorators disponíveis: `RequireWorkspaceOwner`, `RequireWorkspaceMember` e `RequireWorkspaceOperation`.
 - `backend/src/modules/auth/auth.permissions.ts` já define operações relevantes: `property.consult`, `parcel.consult`, `campaign.consult`, `worker.consult`, `work_plan.consult`, `work_plan.create`, `work_plan.edit`; e operações privilegiadas `property.manage`, `parcel.manage`, `worker.create`, `worker.update`, `campaign.create`, `campaign.coverage.manage`, `campaign.lifecycle.manage`.
-- `backend/src/modules/property/`, `campaign/`, `worker/` e `planning/` têm módulo/controller/service, mas os controllers atuais não declaram handlers HTTP e os services estão vazios.
+- `backend/src/modules/worker/` implementa handlers/serviços de domínio; `property/`, `campaign/` e `planning/` têm módulos ainda sem handlers HTTP de domínio.
 - `backend/src/modules/sync/sync.controller.ts` só injeta o service; `sync.service.ts` está vazio.
-- As tabelas Prisma para identidade, grants, propriedades, parcelas, campanhas, cobertura, trabalhadores, planos, atribuições e períodos planeados existem na `origin/main` usada como referência.
+- As tabelas Prisma para identidade, grants, propriedades, parcelas, campanhas, cobertura, trabalhadores, planos, atribuições e períodos planeados existem na `origin/main` usada como referência. A branch `fix/p5-database-api-plan` também adiciona notas do trabalhador, variedade/método reportados em lotes e metadados da data/referência/observações de valuation.
 - A implementação local do P3.3 cobre IndexedDB e outbox no browser, mas o documento `docs/p3.3-offline-storage.md` descreve P4.2 como consumidor futuro. Não há endpoint de push/pull funcional no módulo sync atual.
+- O commit `d4e5566` adiciona contratos Zod/tipos partilhados iniciais. Estes ainda não substituem todos os tipos mock nem são usados como DTOs dos controllers Nest.
 
 Consequência: a base tem estrutura e a aplicação tem autenticação, mas P5.1 ainda não dispõe de API de domínio para carregar/alterar os seus dados nem de sincronização servidor-cliente funcional.
 
@@ -72,7 +83,16 @@ Cobertura total de propriedade e cobertura de parcelas específicas devem ser re
 - `PATCH /workspace/:workspaceId/workers/:workerId` — edição com `worker.update` e revisão base.
 - Ação de arquivar/reativar explícita, conforme domínio; não eliminar trabalhador com histórico.
 
-Os DTOs devem corresponder a `fullName`, `telephone`, `officialIdType`, `officialIdCountry`, `officialIdNumber`, `officialIdDescription`, `fiscalId`, `capabilityDescription`, `canOperateMachinery`. Antes das rotas, resolver as diferenças de obrigatoriedade/documentos e `isDriver` no documento 01. Verificação de duplicados deve considerar regras reais no servidor e não tratar o status mock `review` como coluna.
+Os DTOs devem corresponder a `fullName`, `telephone`, `officialIdType`, `officialIdCountry`, `officialIdNumber`, `officialIdDescription`, `fiscalId`, `capabilityDescription`, `notes` e `canOperateMachinery`. Aplicar as decisões do documento 01: `notes` é opcional e específico do perfil; `NIF`/passaporte mapeiam para `other` com descrição; `isDriver` pertence ao transporte. Verificação de duplicados deve considerar regras reais no servidor e não tratar o status mock `review` como coluna.
+
+#### Implementado nesta fatia
+
+- `GET /workspace/:workspaceId/workers` e `GET /workspace/:workspaceId/workers/:workerId`, `POST` de criação, `PATCH` de edição com `baseRevision` e `POST /:workerId/archive`.
+- DTOs Nest validam os comandos/respostas com `@app/shared`; as edições validam a identidade resultante e usam revisão otimista.
+- Owners podem consultar todos os trabalhadores do workspace. Managers precisam de membership ativa, grant da operação em pelo menos uma propriedade do workspace e entrada de `WorkerAvailability` para cada trabalhador consultado/editado; a criação autorizada atribui o novo trabalhador ao manager criador.
+- `Worker.notes` é devolvido apenas no perfil autorizado pela mesma política de `worker.consult`/disponibilidade; não há grant específico de campo no catálogo atual. O modelo Worker não tem relação com propriedade, por isso o grant da operação habilita a capacidade e `WorkerAvailability` restringe os registos.
+- Arquivar define `archivedAt` e incrementa revisão, sem apagar o trabalhador nem relações históricas.
+- `worker.spec.ts` cobre autorização, disponibilidade, notas, criação, edição/revisão e arquivo. Os restantes cenários de integração PostgreSQL permanecem por fazer.
 
 ### Planeamento
 
@@ -160,11 +180,11 @@ A API P5.1 pode considerar-se funcional quando propriedades, campanhas/cobertura
 
 ## Dependências e ordem de trabalho
 
-1. Fechar decisões de modelo do documento 01 (campos sem equivalente, drafts e enums).
-2. Definir schemas/DTOs e contratos compartilhados de leitura/comando.
-3. Confirmar política de grants para criação e âmbito de leitura.
-4. Implementar os serviços/endpoints online e testes de autorização/revisão.
-5. Integrar frontend por domínio, começando por propriedades/parcelas, campanhas/coberturas, trabalhadores e depois planeamento.
-6. Implementar batch sync transversal usando as mesmas regras dos comandos online.
-7. Ligar IndexedDB/outbox e validar os fluxos online/offline.
-8. Só então desenhar o seed SQL contra o modelo e API já estabilizados.
+1. [x] Fechar decisões de modelo do documento 01 (campos sem equivalente, drafts e enums).
+2. [x] Criar a fundação inicial dos schemas/tipos compartilhados; [ ] completar contratos de leitura/comando por domínio e DTOs Nest.
+3. [ ] Confirmar/testar política de grants para criação e âmbito de leitura.
+4. [x] Implementar e testar a primeira fatia online de trabalhadores; [ ] aplicar o padrão aos outros domínios com revisão e autorização.
+5. [ ] Integrar frontend por domínio, começando por propriedades/parcelas, campanhas/coberturas, trabalhadores e depois planeamento.
+6. [ ] Implementar batch sync transversal usando as mesmas regras dos comandos online.
+7. [ ] Ligar IndexedDB/outbox e validar fluxos online/offline.
+8. [ ] Só então desenhar seed SQL contra o modelo e API estabilizados.

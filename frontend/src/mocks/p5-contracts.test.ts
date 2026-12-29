@@ -3,6 +3,7 @@ import {
   p5TicketValuationCreateSchema,
   p5TicketValuationSchema,
   p5WorkerCreateSchema,
+  p5WorkerUpdateSchema,
   p5WorkBreakCreateSchema,
 } from '@app/shared'
 
@@ -32,6 +33,18 @@ describe('shared P5 contracts', () => {
       capabilityDescription: null,
       notes: null,
       canOperateMachinery: false,
+    }).success).toBe(false)
+  })
+
+  it('validates worker patches without allowing empty or inconsistent identity updates', () => {
+    expect(p5WorkerUpdateSchema.safeParse({
+      baseRevision: 1,
+      notes: null,
+    }).success).toBe(true)
+    expect(p5WorkerUpdateSchema.safeParse({ baseRevision: 1 }).success).toBe(false)
+    expect(p5WorkerUpdateSchema.safeParse({
+      baseRevision: 1,
+      officialIdType: 'other',
     }).success).toBe(false)
   })
 

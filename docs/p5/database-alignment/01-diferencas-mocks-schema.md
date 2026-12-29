@@ -4,14 +4,22 @@
 
 Este documento compara o contrato de dados usado pelas screens P5 com o schema PostgreSQL/Prisma existente. O objetivo é orientar a alteração do P5 para que a interface e os seus modelos usem os conceitos e as regras da base de dados, em vez de criar um SQL que apenas copie os mocks para tabelas com significado diferente.
 
+## Estado em 2026-12-29
+
+- [x] Comparação entre os modelos mock P5 e o schema Prisma de referência concluída; decisões de alinhamento registadas abaixo.
+- [x] Implementada a extensão inicial do schema para `Worker.notes`, variedade/método de colheita em `OliveBatch` e dados de reporte em `TicketValuation`.
+- [x] Contratos Zod partilhados iniciais adicionados em `shared/src/p5.ts`; modelos de ecrã/drafts continuam separados em `frontend/src/mocks/types.ts`.
+- [ ] Completar DTOs de entrada/saída no backend, operações API, autorização e migração dos consumidores frontend conforme os documentos 02 e 03.
+- [ ] Rever se o baseline `origin/main` avançou antes de começar a próxima fatia de implementação.
+
 ### Referências analisadas
 
 - Mocks e tipos P5: `frontend/src/mocks/types.ts` e `frontend/src/mocks/fixtures/`.
 - Acesso aos dados no frontend: `frontend/src/data/` e `frontend/src/offline/`.
-- Schema atual: `backend/prisma/schema.prisma` em `origin/main` (`f3b3d04`, após o PR #40).
+- Schema de referência: `backend/prisma/schema.prisma` em `origin/main` (`f3b3d04`, após o PR #40). A extensão P5 está na migration forward desta branch.
 - Módulos da API: `backend/src/modules/`.
 
-O checkout atual está em `fix/p5-database-api-plan` (`5a84367`), diretamente baseado em `origin/main` (`f3b3d04`). O baseline inclui a UI P5 integrada no PR #37, autenticação/autorização do PR #38 e armazenamento offline do PR #39, com a correção da outbox do PR #40. Os controllers e services de domínio P5 continuam sem handlers HTTP CRUD; o módulo de sync também não fornece push/pull. Adaptar o frontend ao schema exige contratos e operações API: o schema, por si só, não disponibiliza dados às screens.
+O checkout analisado está em `fix/p5-database-api-plan` (`d4e5566`), baseado no baseline `origin/main` (`f3b3d04`). O baseline inclui a UI P5 integrada no PR #37, autenticação/autorização do PR #38 e armazenamento offline do PR #39, com a correção da outbox do PR #40. O commit `d4e5566` adiciona contratos partilhados e a migration inicial de alinhamento. A fatia vertical de trabalhadores foi implementada depois: consulta, criação, edição/arquivo e autorização; os restantes domínios continuam sem handlers CRUD e o módulo de sync não fornece push/pull. Adaptar o frontend ao schema exige contratos e operações API: o schema, por si só, não disponibiliza dados às screens.
 
 ## Diferenças gerais
 
@@ -82,7 +90,7 @@ Estes casos devem ser representados como drafts/estados de UI, erros de validaç
 
 ## Decisões de alinhamento para o plano
 
-As decisões abaixo seguem os casos de uso e regras do relatório (UC-05 a UC-18, BR-018, BR-020 e BR-038). São a base recomendada para atualizar contratos e plano; não implicam alterar agora o schema ou o código.
+As decisões abaixo seguem os casos de uso e regras do relatório (UC-05 a UC-18, BR-018, BR-020 e BR-038). Foram a base para os contratos e a migration inicial do commit `d4e5566`; as restantes decisões continuam a orientar o trabalho das fases seguintes.
 
 ### Manter, mapear ou retirar
 
@@ -115,8 +123,8 @@ As decisões abaixo seguem os casos de uso e regras do relatório (UC-05 a UC-18
 | Data, referência de fonte e observações do valor da cooperativa | UC-18 pede data do reporte; referência e observações são opcionais. `ticket_valuation` não tem estes campos. | Acrescentar `reportedDate` nullable fisicamente (as linhas históricas não têm uma data de origem segura), `sourceReference` e `observations` opcionais a `ticket_valuation`, com migração forward. Exigir `reportedDate` nos novos comandos. Um valor sem montante fica como draft local/“sem valor reportado”, não como valuation persistida. |
 | `EvidenceFile.url` e `upload` | URL e estado de upload não são a identidade do ficheiro nem prova de disponibilidade central. | Persistir metadados em `stored_file`, conteúdo no armazenamento privado e relação em `source_attachment`; o backend controla o acesso ao ficheiro. |
 
-As extensões propostas — notas do trabalhador, variedade/método de colheita da origem e campos de reporte do valor — preservam dados pedidos nos casos de uso. Devem ser implementadas em migrações novas e validadas nos DTOs; migrações já aplicadas não se editam. Os restantes campos sem requisito explícito saem do contrato de produção, não são escondidos em JSON.
+As extensões — notas do trabalhador, variedade/método de colheita da origem e campos de reporte do valor — foram implementadas na migration forward `20261229010000_p5_domain_contracts`, com validação inicial nos contratos partilhados. Os DTOs/endpoints ainda têm de aplicar esses contratos no backend; migrações já aplicadas não se editam. Os restantes campos sem requisito explícito saem do contrato de produção, não são escondidos em JSON.
 
 ## Conclusão
 
-O schema cobre a maior parte do domínio funcional P5, mas os tipos mock são modelos de ecrã e não contratos persistíveis. As decisões acima fecham a correspondência para o plano: drafts e estado de sincronização ficam no cliente; os registos centrais seguem os requisitos e relações do modelo; e as extensões de schema limitam-se aos dados de negócio explicitamente pedidos. O próximo passo é incorporar esta decisão no plano geral em `02-plano-alinhamento-p5.md` e refletir os contratos acordados no plano API de `03-plano-api-p5-1.md`.
+O schema cobre a maior parte do domínio funcional P5, mas os tipos mock são modelos de ecrã e não contratos persistíveis. As decisões acima fecham a correspondência para o plano: drafts e estado de sincronização ficam no cliente; os registos centrais seguem os requisitos e relações do modelo; e as extensões de schema limitam-se aos dados de negócio explicitamente pedidos. As decisões e a fundação inicial já estão refletidas no plano geral `02-plano-alinhamento-p5.md` e no plano API `03-plano-api-p5-1.md`. O próximo trabalho é implementar uma fatia de API autenticada e testada, não voltar a decidir os mesmos campos.

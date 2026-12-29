@@ -6,6 +6,14 @@ Alterar os modelos, o frontend P5, os contratos/API e o fluxo offline para que o
 
 O plano não inclui ainda o SQL de dados de demonstração. Esse ficheiro é uma etapa posterior, depois de estabilizar o contrato e as decisões de schema indicadas abaixo. O plano específico dos endpoints, autenticação/autorização e sincronização está em `03-plano-api-p5-1.md`.
 
+## Estado geral em 2026-12-29
+
+- [x] Markdown 1 revisto; decisões de alinhamento incorporadas neste plano.
+- [x] Fundação inicial das Fases 0–1 implementada e enviada no commit `d4e5566` (`feat(shared): add validated P5 domain contracts`).
+- [ ] Fase 1 completa: contratos de escrita/leitura dos restantes domínios, validação dos fixtures e migração dos consumidores ainda faltam; DTOs de trabalhadores já foram ligados aos contratos partilhados.
+- [x] Primeira fatia vertical online de trabalhadores implementada; [ ] completar Fase 2 nos restantes domínios e iniciar Fases 3–5.
+- [ ] Confirmar se `origin/main` avançou antes de começar a próxima implementação.
+
 ## Princípios de implementação
 
 1. Definir primeiro os contratos de domínio e DTOs a partir do schema e das regras de negócio; não fazer conversão improvisada de objetos do mock no componente.
@@ -17,7 +25,7 @@ O plano não inclui ainda o SQL de dados de demonstração. Esse ficheiro é uma
 
 ## Fase 0 — confirmar a base de trabalho e inventariar a API
 
-- Baseline documental: `origin/main` em `f3b3d04` (inclui o PR #40); esta branch contém o alinhamento documental sobre essa base. Ao começar alterações de código, confirmar que a branch de implementação inclui a `main` atual e preservar as alterações locais.
+- Baseline documental: `origin/main` em `f3b3d04` (inclui o PR #40); a branch atual contém o alinhamento e a implementação inicial no commit `d4e5566`. Antes de novas alterações de código, confirmar se `origin/main` avançou e preservar as alterações locais.
 - Confirmar os contratos atuais em `shared/`, controllers/services Nest e schema da branch escolhida. O baseline verificado tem os módulos P5 registados, mas sem handlers HTTP de domínio, e o módulo sync sem push/pull funcional.
 - Aplicar as decisões de `01-diferencas-mocks-schema.md`: retirar `Property.notes`, `WorkPlan.notes`, `Campaign.plannedEnd`, `Delivery.tripNumber` e `WorkPeriod.correctedBy/correctionReason` do contrato de produção; mapear `municipality` para `textualLocation`, estados de arquivo para `archivedAt`, e `awaiting` para ausência de decisão de presença.
 - Preparar migrações forward para os dados exigidos pelos casos de uso mas ausentes no schema: `Worker.notes`; variedade reportada e método de colheita em `OliveBatch`; e data de reporte, referência e observações em `TicketValuation`. A coluna `reportedDate` fica nullable para registos históricos sem data de origem segura, mas novos comandos têm de a exigir.
@@ -25,6 +33,12 @@ O plano não inclui ainda o SQL de dados de demonstração. Esse ficheiro é uma
 - Manter períodos incompletos, sem decisão de presença, valores ainda desconhecidos e ficheiros por carregar como drafts/estado local; só submeter entidades centrais quando cumprirem os campos e relações obrigatórios.
 - Substituir pausas expressas apenas por minutos por intervalos com início, fim e tratamento contado/não contado, conforme UC-08 A14 e BR-020.
 - Validar os campos de origem de tickets/análises através de schemas tipados para `sourceMetadata`; não usar JSON livre para ocultar campos de negócio sem requisito.
+
+### Estado
+
+- [x] Baseline P5, diferenças mock/schema e decisões de campos sem equivalente documentados.
+- [x] Extensões Prisma aprovadas implementadas por migration forward.
+- [ ] Reconfirmar o estado de `origin/main` no início da próxima sessão de implementação.
 
 ## Fase 1 — contratos canónicos e validação
 
@@ -46,12 +60,22 @@ O plano não inclui ainda o SQL de dados de demonstração. Esse ficheiro é uma
 
 ### Implementação inicial
 
-- `shared/src/p5.ts` fornece schemas Zod e tipos para os registos centrais P5, enumerações, pausas/períodos, identidade do trabalhador e criação de valuation.
-- `frontend/src/mocks/types.ts` continua a representar view models/drafts da UI, mas reutiliza primitivos e enumerações partilhadas; a migração de todos os consumidores para operações API pertence às fases seguintes.
-- A migração forward `20261229010000_p5_domain_contracts` acrescenta notas do trabalhador, variedade/método do lote e metadados de valuation. `reportedDate` admite `NULL` em leituras históricas; `p5TicketValuationCreateSchema` exige a data em novas escritas.
-- A cobertura dos DTOs Nest e os schemas de cada endpoint continuam por fazer na Fase 2; esta entrega não liga as screens à API.
+- [x] `shared/src/p5.ts` fornece schemas Zod e tipos iniciais para os registos P5, enumerações, pausas/períodos, identidade do trabalhador e criação de valuation.
+- [x] `frontend/src/mocks/types.ts` reutiliza primitivas e enumerações partilhadas, mantendo view models/drafts separados.
+- [x] A migration forward `20261229010000_p5_domain_contracts` acrescenta notas do trabalhador, variedade/método do lote e metadados de valuation. `reportedDate` admite `NULL` em leituras históricas; `p5TicketValuationCreateSchema` exige a data em novas escritas.
+- [x] Teste focado cobre identidade `other`, data da valuation e ordem temporal da pausa.
+- [ ] Completar contratos de escrita/leitura e drafts para todos os agregados, validar `sourceMetadata` no formato efetivamente persistido e confirmar os schemas contra cada modelo Prisma.
+- [ ] Criar DTOs Nest e testes por endpoint/serviço; esta fundação ainda não é consumida por controllers nem liga as screens à API.
+
+### Estado
+
+**Parcialmente concluída.** A fundação partilhada, a migration e os DTOs/handlers de trabalhadores estão implementados; contratos dos outros domínios e os seus boundaries backend continuam pendentes.
 
 ## Fase 2 — camada de dados e API
+
+**Estado: parcial.** A fatia de trabalhadores está implementada; os outros domínios e integração frontend continuam pendentes.
+
+Começar por uma fatia vertical de trabalhadores: consultas/criação/edição autenticadas, validação pelo contrato partilhado, autorização de workspace/grants, transação Prisma quando necessária e testes de controller/service. Proteger explicitamente leitura/edição de `Worker.notes`; depois repetir o padrão nos outros domínios.
 
 ### Frontend
 
@@ -62,12 +86,15 @@ O plano não inclui ainda o SQL de dados de demonstração. Esse ficheiro é uma
 
 ### Backend
 
-- `backend/src/modules/property/`, `campaign/`, `worker/`, `planning/`, `attendance/`, `delivery/`, `document/`, `indicator/` e `sync/`: implementar endpoints e serviços de leitura/escrita, validação, transações e autorização. Os controllers atuais inspecionados só injetam o service, sem rotas CRUD declaradas.
+- `backend/src/modules/worker/`: implementados consulta, criação, edição com revisão e arquivo, usando contratos partilhados e autorização de workspace/grants/disponibilidade.
+- `backend/src/modules/property/`, `campaign/`, `planning/`, `attendance/`, `delivery/`, `document/`, `indicator/` e `sync/`: implementar endpoints e serviços de leitura/escrita, validação, transações e autorização. Os controllers desses domínios continuam sem handlers de domínio.
 - `backend/src/modules/workspace/`: fornecer workspace ativo, membership e grants eficazes sem expor listas mock de permissões.
 - `backend/src/modules/auth/`: usar a sessão real do utilizador e ligar a identidade aos comandos protegidos.
 - `backend/src/prisma/`: centralizar acesso/transações Prisma e mapear constraints/erros para respostas de domínio estáveis.
 
 ## Fase 3 — migração das screens P5 por domínio
+
+**Estado: por iniciar.**
 
 ### Propriedades e parcelas
 
@@ -110,6 +137,8 @@ O plano não inclui ainda o SQL de dados de demonstração. Esse ficheiro é uma
 
 ## Fase 4 — offline e sincronização
 
+**Estado: por iniciar.** A implementação local do P3.3 já existe; esta fase refere-se à adaptação necessária aos contratos/API finais e à sincronização servidor-cliente.
+
 ### Ficheiros a rever
 
 - `frontend/src/offline/{db,files,index,localRepository,meta,operations,outbox,prepared,proposals,references,seed,types}.ts`.
@@ -126,6 +155,8 @@ O plano não inclui ainda o SQL de dados de demonstração. Esse ficheiro é uma
 
 ## Fase 5 — UI transversal e remoção de acoplamentos
 
+**Estado: por iniciar.**
+
 - `frontend/src/components/ui/{RecordCard,StatusTag,SyncStamp,syncStyles,statusLabels}.tsx/ts`: consumir estados canónicos de domínio e estado de sincronização apenas onde aplicável.
 - `frontend/src/components/shell/{SyncSummary,OfflineBar,CampaignSwitcher,CurrentCampaign,shellContext,currentCampaignContext}.tsx/ts`: dados reais da sessão/workspace/campanha e status de sync provenientes do serviço; não depender dos fixtures.
 - `frontend/src/components/shell/*`, `frontend/src/layouts/*`, `frontend/src/AppRoutes.tsx`, `frontend/src/routing/*`: verificar que navegação e acesso continuam coerentes com estados reais e permissions.
@@ -134,13 +165,13 @@ O plano não inclui ainda o SQL de dados de demonstração. Esse ficheiro é uma
 
 ## Sequência recomendada
 
-1. Resolver decisões de campos sem equivalente e sincronizar a branch de trabalho com a `main` de referência.
-2. Definir contratos compartilhados e enumerações, incluindo distinção entidade/draft/comando.
-3. Implementar DTOs, operações e autorização no backend; adicionar migrações somente para decisões aprovadas.
-4. Substituir os tipos mock na camada de dados e ligar leituras/escritas das screens por domínio.
-5. Adaptar IndexedDB, outbox e upload; manter o mock repository como fixture válida do mesmo contrato.
-6. Atualizar os componentes visuais dependentes de status/sync e retirar caminho de auth de demonstração do fluxo autenticado real.
-7. Só depois de o contrato final estar estável, criar o documento de especificação do seed e o SQL idempotente para dados de demonstração.
+1. [x] Resolver as decisões de campos sem equivalente no Markdown 1.
+2. [x] Implementar a fundação inicial de contratos partilhados e a migration aprovada; [ ] terminar contratos de todos os domínios e DTOs.
+3. [x] Confirmar a branch contra a `main` atual e implementar/testar operações e autorização para trabalhadores; [ ] continuar a fatia online nos restantes domínios.
+4. [ ] Substituir os tipos mock na camada de dados e ligar leituras/escritas das screens por domínio.
+5. [ ] Adaptar IndexedDB, outbox e upload; manter o mock repository como fixture válida do mesmo contrato.
+6. [ ] Atualizar componentes dependentes de status/sync e retirar o caminho de auth de demonstração do fluxo autenticado real.
+7. [ ] Só depois de o contrato final estar estável, criar a especificação do seed e SQL idempotente para demonstração.
 
 ## Critérios de conclusão
 

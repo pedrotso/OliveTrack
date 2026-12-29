@@ -69,8 +69,7 @@ export const p5CampaignSchema = z.object({
   coverage: z.array(p5CampaignCoverageSchema),
 })
 
-const p5WorkerFieldsSchema = z.object({
-  ...recordFields,
+const p5WorkerWriteFieldsSchema = z.object({
   fullName: z.string().trim().min(1),
   telephone: z.string().trim().min(1),
   officialIdType: officialIdTypeSchema,
@@ -81,6 +80,11 @@ const p5WorkerFieldsSchema = z.object({
   capabilityDescription: nullableText,
   notes: nullableText,
   canOperateMachinery: z.boolean(),
+})
+
+const p5WorkerFieldsSchema = z.object({
+  ...recordFields,
+  ...p5WorkerWriteFieldsSchema.shape,
   archivedAt: p5DateTimeSchema.nullable(),
 })
 
@@ -114,6 +118,37 @@ export const p5WorkerCreateSchema = p5WorkerFieldsSchema.omit({
   updatedAt: true,
   archivedAt: true,
 }).superRefine(validateWorkerIdDescription)
+
+export const p5WorkerUpdateSchema = z.object({
+  baseRevision: p5RevisionSchema,
+  ...p5WorkerWriteFieldsSchema.partial().shape,
+}).refine((worker) => Object.keys(worker).some((key) => key !== 'baseRevision'), {
+  message: 'At least one worker field must be provided.',
+}).superRefine((worker, ctx) => {
+  if (worker.officialIdType === 'other' && !worker.officialIdDescription) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['officialIdDescription'],
+      message: 'A description is required for an other official ID type.',
+    })
+  }
+  if (
+    worker.officialIdType !== undefined &&
+    worker.officialIdType !== 'other' &&
+    worker.officialIdDescription !== undefined &&
+    worker.officialIdDescription !== null
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['officialIdDescription'],
+      message: 'A description is only valid for an other official ID type.',
+    })
+  }
+})
+
+export const p5WorkerArchiveSchema = z.object({
+  baseRevision: p5RevisionSchema,
+})
 
 const p5WorkBreakFieldsSchema = z.object({
   attendanceId: p5IdSchema,
@@ -320,6 +355,8 @@ export type P5Property = z.infer<typeof p5PropertySchema>
 export type P5Parcel = z.infer<typeof p5ParcelSchema>
 export type P5Campaign = z.infer<typeof p5CampaignSchema>
 export type P5Worker = z.infer<typeof p5WorkerSchema>
+export type P5WorkerCreate = z.infer<typeof p5WorkerCreateSchema>
+export type P5WorkerUpdate = z.infer<typeof p5WorkerUpdateSchema>
 export type P5Attendance = z.infer<typeof p5AttendanceSchema>
 export type P5WorkBreak = z.infer<typeof p5WorkBreakSchema>
 export type P5WorkPlan = z.infer<typeof p5WorkPlanSchema>
