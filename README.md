@@ -34,7 +34,9 @@ OliveTrack/
 ├── frontend/           # React PWA shell and protected navigation
 ├── backend/            # NestJS API, Prisma schema and migrations
 ├── shared/             # Shared types and validation schemas
+├── deploy/             # Production stack, backup and restore scripts
 └── docs/
+    ├── operations/     # Deployment, backup and restore guides
     └── report/         # LaTeX sources and compiled report
 ```
 
@@ -140,6 +142,10 @@ Run these PowerShell commands from the repository root with Docker running. This
    docker stop olivetrack-api-test olivetrack-db-test
    docker network rm olivetrack-docker-test
    ```
+
+## Production deployment
+
+The [deployment guide](docs/operations/deployment.md) covers installation, new releases and rollback. The [backup guide](docs/operations/backup-restore.md) covers daily encrypted backups, restore and the rehearsal record.
 
 ## API health
 

@@ -9,7 +9,7 @@
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:integration": "node --test test/api.integration.test.cjs test/property.integration.test.cjs test/campaign.integration.test.cjs",
+    "test:integration": "node --test test/api.integration.test.cjs test/property.integration.test.cjs test/campaign.integration.test.cjs test/files.integration.test.cjs",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy"
   },
@@ -30,6 +30,7 @@
     "@nestjs/schematics": "11.1.0",
     "@nestjs/testing": "11.2.9",
     "@types/express": "5.0.6",
+    "@types/multer": "2.3.0",
     "@types/node": "22.20.5",
     "@types/nodemailer": "8.0.2",
     "prisma": "6.19.3",

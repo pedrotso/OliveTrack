@@ -1,0 +1,42 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+# HTTPS ends in front of this server, at the host chosen under Q-ARCH-02.
+:8080 {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	@api path /api /api/*
+	handle @api {
+		# Above the API's own 10,000,000-byte file limit, to leave room for the multipart envelope.
+		request_body {
+			max_size 11MB
+		}
+		reverse_proxy {$API_UPSTREAM:api:3001}
+	}
+
+	# Vite puts a content hash in these names, so a new release always uses new names.
+	handle /assets/* {
+		root * /srv
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# index.html, the manifest and the service worker are checked on every visit, so devices
+	# notice a new release. Unknown paths open the app, which has its own routes.
+	handle {
+		root * /srv
+		header Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}

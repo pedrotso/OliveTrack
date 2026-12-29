@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config";
 import { PrismaModule } from "./prisma/prisma.module";
 import { MailModule } from "./mail/mail.module";
 import { HealthModule } from "./health/health.module";
+import { StorageModule } from "./storage/storage.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { WorkspaceModule } from "./modules/workspace/workspace.module";
 import { PropertyModule } from "./modules/property/property.module";
@@ -21,6 +22,7 @@ import { SyncModule } from "./modules/sync/sync.module";
     PrismaModule,
     MailModule,
     HealthModule,
+    StorageModule,
     AuthModule,
     WorkspaceModule,
     PropertyModule,
