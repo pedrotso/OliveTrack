@@ -117,6 +117,43 @@ describe('corrections after a failed answer', () => {
     expect(await repository.get(WORKSPACE, 'workers', 'w1')).toBeUndefined()
   })
 
+  it('gives a queued edit the accepted revision when the record is deleted after a rejection', async () => {
+    const repository = freshRepository()
+    const database = await repository.database(WORKSPACE)
+    await applyAcceptedSnapshot(database, 'workers', [{ ...makeWorker('w1'), revision: 3 }])
+    await repository.save(WORKSPACE, 'workers', { ...makeWorker('w1'), fullName: 'Sent' })
+    const [sent] = await listOperations(database)
+    await transitionOperation(database, sent!.operationId, 'synchronising')
+    await repository.save(WORKSPACE, 'workers', { ...makeWorker('w1'), fullName: 'Queued' })
+    await transitionOperation(database, sent!.operationId, 'rejected')
+
+    await repository.remove(WORKSPACE, 'workers', 'w1')
+
+    const [queued, deletion] = await operationsFor(database, 'workers', 'w1')
+    expect(queued).toMatchObject({ kind: 'update', baseRevision: 3, dependsOn: [] })
+    expect(deletion).toMatchObject({ kind: 'delete', baseRevision: null, dependsOn: [queued!.operationId] })
+  })
+
+  it.each(['rejected', 'conflicted'] as const)('still sends a queued delete when the edit before it is %s', async (state) => {
+    const repository = freshRepository()
+    const database = await repository.database(WORKSPACE)
+    await applyAcceptedSnapshot(database, 'workers', [{ ...makeWorker('w1'), revision: 3 }])
+    await repository.save(WORKSPACE, 'workers', { ...makeWorker('w1'), fullName: 'Sent' })
+    const [sent] = await listOperations(database)
+    await transitionOperation(database, sent!.operationId, 'synchronising')
+    await repository.remove(WORKSPACE, 'workers', 'w1')
+
+    await transitionOperation(database, sent!.operationId, state)
+
+    const [deletion, ...others] = await nextSendableOperations(database)
+    expect(others).toEqual([])
+    expect(deletion).toMatchObject({ kind: 'delete', baseRevision: 3, dependsOn: [] })
+    await transitionOperation(database, deletion!.operationId, 'synchronising')
+    await transitionOperation(database, deletion!.operationId, 'accepted', { serverRevision: 4 })
+    expect(await database.records.get(['workers', 'w1'])).toBeUndefined()
+    expect(await listOperations(database, ['rejected', 'conflicted'])).toEqual([])
+  })
+
   it('still refuses to delete a new record whose outcome is unknown', async () => {
     const repository = freshRepository()
     const database = await repository.database(WORKSPACE)
