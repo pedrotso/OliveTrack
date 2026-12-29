@@ -1,4 +1,11 @@
 // Pure helpers for the delivery screens (UC-15 to UC-18). No React here.
+import {
+  ALLOWED_FILE_MEDIA_TYPES,
+  MAX_STORED_FILE_BYTES,
+  calculateWeighingElapsedSeconds,
+  detectWeighingDurationMismatch,
+  isDeliveryEligibleForTotals,
+} from '@app/shared'
 import { instantAt } from '../../../lib/format'
 import type {
   Campaign,
@@ -96,19 +103,21 @@ export const paths = {
 }
 
 /** BR-038: only Delivered, non-cancelled trips count towards totals. */
-export const counts = (delivery: Delivery) => delivery.status === 'delivered'
+export const counts = (delivery: Delivery) =>
+  isDeliveryEligibleForTotals({ deliveryStatus: delivery.status })
 
 /** Seconds between processing start and end, or null when either is unknown. */
 export function elapsedSeconds(start: string | null, end: string | null): number | null {
-  if (!start || !end) return null
-  return Math.round((new Date(end).getTime() - new Date(start).getTime()) / 1000)
+  return calculateWeighingElapsedSeconds(start, end)
 }
 
 /** UC-16 A7: printed duration that does not match start–end is flagged, both values kept. */
 export function durationMismatch(ticket: Pick<WeighingTicket, 'processingStart' | 'processingEnd' | 'printedDurationSec'>): number | null {
-  const elapsed = elapsedSeconds(ticket.processingStart, ticket.processingEnd)
-  if (elapsed === null || ticket.printedDurationSec === null) return null
-  return elapsed !== ticket.printedDurationSec ? elapsed : null
+  return detectWeighingDurationMismatch({
+    weighingStartedAt: ticket.processingStart,
+    weighingEndedAt: ticket.processingEnd,
+    reportedDurationSeconds: ticket.printedDurationSec,
+  })
 }
 
 export function nextTripNumber(deliveries: Delivery[], campaignId: ID): number {
@@ -124,7 +133,7 @@ export function formatBytes(bytes: number): string {
   return `${sizeFormat.format(bytes / (1024 * 1024))} MB`
 }
 
-export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024
+export const MAX_EVIDENCE_BYTES = MAX_STORED_FILE_BYTES
 
 const mimeByExtension: Record<string, EvidenceFile['mimeType']> = {
   pdf: 'application/pdf',
@@ -133,10 +142,10 @@ const mimeByExtension: Record<string, EvidenceFile['mimeType']> = {
   png: 'image/png',
 }
 
-/** BR-044: PDF, JPG or PNG up to 10 MB. Returns the MIME type, or an error message. */
+/** BR-044: PDF, JPG or PNG up to 10 MB (10,000,000 bytes). Returns the MIME type, or an error message. */
 export function checkEvidence(file: File): { mimeType: EvidenceFile['mimeType'] } | { error: string } {
   const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
-  const allowed: string[] = ['application/pdf', 'image/jpeg', 'image/png']
+  const allowed: readonly string[] = ALLOWED_FILE_MEDIA_TYPES
   const mimeType = allowed.includes(file.type) ? (file.type as EvidenceFile['mimeType']) : mimeByExtension[extension]
   if (!mimeType) return { error: `${file.name} is not a PDF, JPG or PNG file.` }
   if (file.size > MAX_EVIDENCE_BYTES) return { error: `${file.name} is ${formatBytes(file.size)}. Files can be up to 10 MB.` }
