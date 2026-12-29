@@ -1,6 +1,6 @@
 // Write-side model of the plan form (UC-08): group values with individual overrides, conversion from
 // and to plan assignments, reuse of plans and actual work, and validation (FR-024 to FR-026).
-import type { ID, ISODate, PlanAssignment, TaskType, WorkPeriod, WorkPlan, Worker } from '../../../mocks/types'
+import type { ID, ISODate, PlanAssignment, PlannedBreak, TaskType, WorkPeriod, WorkPlan, Worker } from '../../../mocks/types'
 import { formatTime } from '../../../lib/format'
 import { addDays, dayMonth } from './dates'
 import { areaKey, interval, overlaps, parseAreaKey, toMinutes, workerName } from './planning'
@@ -13,7 +13,7 @@ export interface Part {
   end: string
   /** The user says the period ends after midnight; the end time is then on the next day. */
   nextDay: boolean
-  breakMinutes: number | null
+  breaks: PlannedBreak[]
 }
 
 export interface Draft {
@@ -24,15 +24,13 @@ export interface Draft {
   defaults: Part
   /** Workers with individual changes (A2); one part per area they work in that day (A3). */
   custom: Record<ID, Part[]>
-  notes: string
 }
 
-export const emptyPart = (area = ''): Part => ({ areaKey: area, task: '', start: '', end: '', nextDay: false, breakMinutes: null })
+export const emptyPart = (area = ''): Part => ({ areaKey: area, task: '', start: '', end: '', nextDay: false, breaks: [] })
 
-export const emptyDraft = (dates: ISODate[] = []): Draft => ({ dates, areaKeys: [], workerIds: [], defaults: emptyPart(), custom: {}, notes: '' })
+export const emptyDraft = (dates: ISODate[] = []): Draft => ({ dates, areaKeys: [], workerIds: [], defaults: emptyPart(), custom: {} })
 
-const samePart = (a: Part, b: Part) =>
-  a.areaKey === b.areaKey && a.task === b.task && a.start === b.start && a.end === b.end && a.nextDay === b.nextDay && a.breakMinutes === b.breakMinutes
+const samePart = (a: Part, b: Part) => JSON.stringify(a) === JSON.stringify(b)
 
 const partFrom = (a: PlanAssignment): Part => ({
   areaKey: areaKey(a.area),
@@ -40,7 +38,7 @@ const partFrom = (a: PlanAssignment): Part => ({
   start: a.start ?? '',
   end: a.end ?? '',
   nextDay: Boolean(a.start && a.end && toMinutes(a.end) < toMinutes(a.start)),
-  breakMinutes: a.breakMinutes,
+  breaks: a.breaks.map((plannedBreak) => ({ ...plannedBreak })),
 })
 
 /** The area the group values apply to: the chosen one if still selected, else the first selected area. */
@@ -49,7 +47,7 @@ export const groupArea = (draft: Draft) => (draft.areaKeys.includes(draft.defaul
 export const partsOf = (draft: Draft, workerId: ID): Part[] => draft.custom[workerId] ?? [{ ...draft.defaults, areaKey: groupArea(draft) }]
 
 /** Areas, workers, group values (the most common single assignment) and individual differences. */
-export function draftFromAssignments(assignments: PlanAssignment[], dates: ISODate[], notes = ''): Draft {
+export function draftFromAssignments(assignments: PlanAssignment[], dates: ISODate[]): Draft {
   const areaKeys = [...new Set(assignments.map((a) => areaKey(a.area)))]
   const workerIds = [...new Set(assignments.map((a) => a.workerId))]
   const partsByWorker = new Map(workerIds.map((id) => [id, assignments.filter((a) => a.workerId === id).map(partFrom)]))
@@ -68,7 +66,7 @@ export function draftFromAssignments(assignments: PlanAssignment[], dates: ISODa
   for (const [id, parts] of partsByWorker) {
     if (parts.length !== 1 || !samePart(parts[0], defaults)) custom[id] = parts
   }
-  return { dates, areaKeys, workerIds, defaults, custom, notes }
+  return { dates, areaKeys, workerIds, defaults, custom }
 }
 
 export function assignmentsFromDraft(draft: Draft): PlanAssignment[] {
@@ -79,7 +77,8 @@ export function assignmentsFromDraft(draft: Draft): PlanAssignment[] {
       task: p.task || null,
       start: p.start || null,
       end: p.end || null,
-      breakMinutes: p.breakMinutes,
+      breakMinutes: p.breaks.length ? minutesInBreaks(p.breaks) : null,
+      breaks: p.breaks.map((plannedBreak) => ({ ...plannedBreak })),
     })),
   )
 }
@@ -89,9 +88,23 @@ export function assignmentsFromWork(periods: WorkPeriod[], timeZone: string): Pl
   return periods.map((p) => {
     const start = formatTime(p.start, timeZone)
     const end = p.end ? formatTime(p.end, timeZone) : null
-    const breakMinutes = p.breaks.reduce((sum, b) => sum + Math.round((Date.parse(b.end) - Date.parse(b.start)) / 60000), 0)
-    return { workerId: p.workerId, area: p.area, task: p.task, start, end, breakMinutes: p.breaks.length ? breakMinutes : null }
+    const breaks = p.breaks.map((plannedBreak) => ({
+      start: formatTime(plannedBreak.start, timeZone),
+      end: formatTime(plannedBreak.end, timeZone),
+      countsAsWork: false,
+    }))
+    const breakMinutes = minutesInBreaks(breaks)
+    return { workerId: p.workerId, area: p.area, task: p.task, start, end, breakMinutes: breaks.length ? breakMinutes : null, breaks }
   })
+}
+
+export function minutesInBreaks(breaks: PlannedBreak[]): number {
+  return breaks.reduce((sum, plannedBreak) => {
+    const start = toMinutes(plannedBreak.start)
+    let end = toMinutes(plannedBreak.end)
+    if (end <= start) end += 24 * 60
+    return sum + end - start
+  }, 0)
 }
 
 // ---- Merging into existing plans (A7) -----------------------------------------------------------
@@ -122,13 +135,35 @@ function validatePart(part: Part, prefix: string, errors: Errors, needsHours: bo
     const e = toMinutes(part.end)
     if (!part.nextDay && e <= s) errors[`${prefix}.end`] = `End must be after the start (${part.start}). If work goes past midnight, tick "Ends next day".`
     if (part.nextDay && e >= s) errors[`${prefix}.end`] = `A period that ends the next day must end before ${part.start}: it can't last 24 hours or more.`
-    const length = (e <= s ? e + 1440 : e) - s
-    if (part.breakMinutes !== null && part.breakMinutes >= length) errors[`${prefix}.break`] = 'The break must be shorter than the period.'
+    const periodEnd = e <= s ? e + 1440 : e
+    const used: [number, number][] = []
+    for (const [index, plannedBreak] of part.breaks.entries()) {
+      const breakStart = plannedBreak.start ? toMinutes(plannedBreak.start) : -1
+      let breakEnd = plannedBreak.end ? toMinutes(plannedBreak.end) : -1
+      if (!plannedBreak.start || !plannedBreak.end) {
+        errors[`${prefix}.break.${index}`] = 'Enter both the break start and end, or remove this break.'
+        continue
+      }
+      let startAt = breakStart
+      if (startAt < s) startAt += 1440
+      if (breakEnd <= breakStart) breakEnd += 1440
+      else if (breakEnd < startAt) breakEnd += 1440
+      if (startAt < s || breakEnd > periodEnd || breakEnd <= startAt) {
+        errors[`${prefix}.break.${index}`] = 'The break must fit inside the planned work period.'
+        continue
+      }
+      if (used.some(([a, b]) => startAt < b && a < breakEnd)) {
+        errors[`${prefix}.break.${index}`] = 'Breaks cannot overlap.'
+      }
+      used.push([startAt, breakEnd])
+    }
   } else if (part.nextDay) {
     errors[`${prefix}.end`] = 'Enter start and end for work that ends the next day.'
+  } else if (part.breaks.length > 0) {
+    errors[`${prefix}.break.0`] = 'Enter work start and end before adding a break.'
   }
-  if (part.breakMinutes !== null && (part.breakMinutes < 0 || !Number.isInteger(part.breakMinutes))) {
-    errors[`${prefix}.break`] = 'Enter whole minutes, 0 or more.'
+  if (part.task && (!part.start || !part.end)) {
+    errors[`${prefix}.task`] = 'A task can be saved only with a complete planned period.'
   }
 }
 

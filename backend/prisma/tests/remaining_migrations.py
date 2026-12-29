@@ -1,4 +1,4 @@
-"""Integration checks for OliveTrack P3.2 on a disposable PostgreSQL 16 database."""
+"""Integration checks for OliveTrack domain migrations on disposable PostgreSQL 16."""
 
 import os
 from pathlib import Path
@@ -24,7 +24,10 @@ P32_MIGRATIONS = [
         "20261214100200_sync_security_integrity",
     )
 ]
-ALL_MIGRATIONS = P31_MIGRATIONS + P32_MIGRATIONS
+P5_MIGRATIONS = [
+    PRISMA / "migrations" / "20261229010000_p5_domain_contracts",
+]
+ALL_MIGRATIONS = P31_MIGRATIONS + P32_MIGRATIONS + P5_MIGRATIONS
 PSQL = [
     "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
     "-v", "VERBOSITY=verbose",
@@ -44,6 +47,7 @@ FIXTURES = {name: str(uuid4()) for name in (
     "file_att_v2", "att_ticket",
     "doc", "doc_generated", "template", "version_v1", "version_v2", "version_gen",
     "signature_v1", "rendition_v1",
+    "legacy_delivery", "legacy_transport", "legacy_batch", "legacy_ticket", "legacy_valuation",
 )}
 FIXTURES.update(digest_a=DIGEST_A, digest_b=DIGEST_B, digest_c=DIGEST_C)
 
@@ -101,6 +105,35 @@ def seed_core(env):
     """, env)
 
 
+def seed_legacy_valuation(env):
+    sql("""
+        BEGIN;
+        INSERT INTO delivery (id, workspace_id, campaign_id, destination_name)
+          VALUES ('{legacy_delivery}', '{workspace}', '{campaign_main}', 'Legacy mill');
+        INSERT INTO transport_record (id, workspace_id, delivery_id, driver_worker_id, vehicle_reference)
+          VALUES ('{legacy_transport}', '{workspace}', '{legacy_delivery}', '{worker}', 'LEGACY-01');
+        INSERT INTO olive_batch (id, workspace_id, delivery_id, property_id, parcel_id, collection_origin)
+          VALUES ('{legacy_batch}', '{workspace}', '{legacy_delivery}', '{property}', '{parcel}', 'Legacy origin');
+        COMMIT;
+        INSERT INTO weighing_ticket (id, workspace_id, delivery_id)
+          VALUES ('{legacy_ticket}', '{workspace}', '{legacy_delivery}');
+        INSERT INTO ticket_valuation (id, workspace_id, ticket_id, amount, currency, valuation_status)
+          VALUES ('{legacy_valuation}', '{workspace}', '{legacy_ticket}', 10.00, 'EUR', 'provisional');
+    """, env)
+
+
+def check_p5_contract_migration(env):
+    legacy = sql("""
+        SELECT amount::text || '|' || coalesce(reported_date::text, 'NULL') || '|'
+               || coalesce(source_reference, 'NULL') || '|' || coalesce(observations, 'NULL')
+        FROM ticket_valuation WHERE id = '{legacy_valuation}'
+    """, env)
+    assert legacy == "10.00|NULL|NULL|NULL", legacy
+
+    sql("UPDATE worker SET notes = 'Known profile note' WHERE id = '{worker}'", env)
+    assert sql("SELECT notes FROM worker WHERE id = '{worker}'", env) == "Known profile note"
+
+
 def check_deliveries_and_results(env):
     # Delivery without transport or batch fails deferred minimum-child check at COMMIT.
     sql("""
@@ -122,11 +155,12 @@ def check_deliveries_and_results(env):
           VALUES ('{transport}', '{workspace}', '{delivery}', '{worker}',
                   'TRK-01', '2026-12-10 08:00:00+00');
         INSERT INTO olive_batch (id, workspace_id, delivery_id, property_id, parcel_id,
-                                 collection_origin, known_weight_kg)
+                                 collection_origin, known_weight_kg, reported_variety, harvesting_method)
           VALUES ('{batch}', '{workspace}', '{delivery}', '{property}', '{parcel}',
-                  'North slope', 929.1234567890);
+                  'North slope', 929.1234567890, 'Picual', 'Tree-picked');
         COMMIT;
     """, env)
+    assert sql("SELECT reported_variety || '|' || harvesting_method FROM olive_batch WHERE id = '{batch}'", env) == "Picual|Tree-picked"
 
     # Removing the last batch fails deferred check.
     sql("BEGIN; DELETE FROM olive_batch WHERE id = '{batch}'; COMMIT;", env, "23514")
@@ -188,10 +222,14 @@ def check_deliveries_and_results(env):
     # Valuation unique per ticket with 2-decimal-place numeric(20, 2) money storage.
     sql("""
         INSERT INTO ticket_valuation (id, workspace_id, ticket_id, amount, currency,
-                                      valuation_status)
-          VALUES ('{valuation}', '{workspace}', '{ticket}', 1234.56, 'EUR', 'provisional');
+                                      valuation_status, reported_date, source_reference, observations)
+          VALUES ('{valuation}', '{workspace}', '{ticket}', 1234.56, 'EUR', 'provisional',
+                  DATE '2026-12-10', 'COOP-123', 'Reported by cooperative');
     """, env)
-    assert sql("SELECT amount::text FROM ticket_valuation WHERE id = '{valuation}'", env) == "1234.56"
+    assert sql("""
+        SELECT amount::text || '|' || reported_date::text || '|' || source_reference || '|' || observations
+        FROM ticket_valuation WHERE id = '{valuation}'
+    """, env) == "1234.56|2026-12-10|COOP-123|Reported by cooperative"
     sql("""
         INSERT INTO ticket_valuation (workspace_id, ticket_id, amount, currency,
                                       valuation_status)
@@ -583,6 +621,15 @@ def check_execution_reservations(env, schema):
 
 
 def check_rollback(env):
+    for migration in reversed(P5_MIGRATIONS):
+        apply(migration / "rollback.sql", env)
+    assert sql("""
+        SELECT count(*) FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND ((table_name = 'worker' AND column_name = 'notes')
+            OR (table_name = 'olive_batch' AND column_name IN ('reported_variety', 'harvesting_method'))
+            OR (table_name = 'ticket_valuation' AND column_name IN ('reported_date', 'source_reference', 'observations')))
+    """, env) == "0"
     for migration in reversed(P32_MIGRATIONS):
         apply(migration / "rollback.sql", env)
     assert sql("SELECT count(*) FROM pg_tables WHERE schemaname = current_schema()", env) == "19"
@@ -592,6 +639,11 @@ def check_rollback(env):
     for migration in ALL_MIGRATIONS:
         apply(migration / "migration.sql", env)
     assert sql("SELECT count(*) FROM pg_tables WHERE schemaname = current_schema()", env) == "42"
+    assert sql("""
+        SELECT count(*) FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'ticket_valuation'
+          AND column_name = 'reported_date'
+    """, env) == "1"
 
 
 def main():
@@ -602,15 +654,19 @@ def main():
     env = dict(base_env, PGOPTIONS=f"-c search_path={schema},public -c statement_timeout=15000")
     sql(f"CREATE SCHEMA {schema}", base_env)
     try:
-        for migration in ALL_MIGRATIONS:
+        for migration in P31_MIGRATIONS + P32_MIGRATIONS:
             apply(migration / "migration.sql", env)
         seed_core(env)
+        seed_legacy_valuation(env)
+        for migration in P5_MIGRATIONS:
+            apply(migration / "migration.sql", env)
+        check_p5_contract_migration(env)
         check_deliveries_and_results(env)
         check_documents_files_and_attachments(env)
         check_sync_retention_and_lifecycle(env)
         check_execution_reservations(env, schema)
         check_rollback(env)
-        print("P3.2 migrations, constraints, SEC-08, retention, concurrency and rollback checks passed.")
+        print("Domain migrations, P5 data preservation, constraints, SEC-08, retention and rollback checks passed.")
     finally:
         sql(f"DROP SCHEMA {schema} CASCADE", base_env)
 
