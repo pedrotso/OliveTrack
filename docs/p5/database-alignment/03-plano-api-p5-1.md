@@ -11,23 +11,24 @@ Este documento é um plano, não uma especificação final de rotas nem uma impl
 - [x] Decisões de alinhamento de dados do documento 01 e plano geral do documento 02 atualizados.
 - [x] Fundação inicial de schemas/tipos partilhados em `shared/src/p5.ts` e migration `20261229010000_p5_domain_contracts` implementadas no commit `d4e5566`.
 - [x] A fatia vertical de trabalhadores tem handlers Nest, DTOs ligados aos schemas partilhados, operações Prisma e testes.
+- [x] A fatia de propriedades/parcelas tem handlers Nest, DTOs ligados aos schemas partilhados, operações Prisma, grants e testes.
 - [ ] Os restantes domínios P5 ainda não têm handlers CRUD/DTOs ligados aos schemas; auth/workspace têm de ser aplicados por endpoint.
 - [ ] Nenhuma screen P5 foi ligada à API nesta etapa; mock/repository e outbox continuam por adaptar.
-- [x] Fatia vertical de trabalhadores implementada, incluindo consulta, criação, edição/arquivo, autorização de `Worker.notes` e testes.
-- [ ] Próxima fatia recomendada: API online de propriedades/parcelas; manter sync e migração de screens fora do âmbito até os domínios online estarem definidos.
+- [x] Fatias de trabalhadores e propriedades/parcelas implementadas, incluindo autorização e revisão otimista.
+- [ ] Próxima fatia recomendada: API online de campanhas/coberturas; manter sync e migração de screens fora do âmbito até os domínios online estarem definidos.
 
 ## Estado atual verificado
 
 - `backend/src/modules/auth/auth.controller.ts` expõe registo, verificação de email, login/logout, `/auth/me`, revalidação e password. Rotas privadas usam `AuthGuard` e recebem `AuthenticatedRequest` com sessão/identidade.
 - `backend/src/modules/workspace/access-policy.guard.ts` valida UUID do workspace, autenticação e membership/owner/grant. Decorators disponíveis: `RequireWorkspaceOwner`, `RequireWorkspaceMember` e `RequireWorkspaceOperation`.
 - `backend/src/modules/auth/auth.permissions.ts` já define operações relevantes: `property.consult`, `parcel.consult`, `campaign.consult`, `worker.consult`, `work_plan.consult`, `work_plan.create`, `work_plan.edit`; e operações privilegiadas `property.manage`, `parcel.manage`, `worker.create`, `worker.update`, `campaign.create`, `campaign.coverage.manage`, `campaign.lifecycle.manage`.
-- `backend/src/modules/worker/` implementa handlers/serviços de domínio; `property/`, `campaign/` e `planning/` têm módulos ainda sem handlers HTTP de domínio.
+- `backend/src/modules/worker/` e `property/` implementam handlers/serviços de domínio; `campaign/` e `planning/` continuam sem handlers HTTP de domínio.
 - `backend/src/modules/sync/sync.controller.ts` só injeta o service; `sync.service.ts` está vazio.
 - As tabelas Prisma para identidade, grants, propriedades, parcelas, campanhas, cobertura, trabalhadores, planos, atribuições e períodos planeados existem na `origin/main` usada como referência. A branch `fix/p5-database-api-plan` também adiciona notas do trabalhador, variedade/método reportados em lotes e metadados da data/referência/observações de valuation.
 - A implementação local do P3.3 cobre IndexedDB e outbox no browser, mas o documento `docs/p3.3-offline-storage.md` descreve P4.2 como consumidor futuro. Não há endpoint de push/pull funcional no módulo sync atual.
 - O commit `d4e5566` adiciona contratos Zod/tipos partilhados iniciais. Estes ainda não substituem todos os tipos mock nem são usados como DTOs dos controllers Nest.
 
-Consequência: a base tem estrutura e a aplicação tem autenticação, mas P5.1 ainda não dispõe de API de domínio para carregar/alterar os seus dados nem de sincronização servidor-cliente funcional.
+Consequência: a API online de trabalhadores e propriedades/parcelas existe, mas os restantes domínios P5 ainda não estão disponíveis e não há sincronização servidor-cliente funcional.
 
 ## Arquitetura proposta
 
@@ -60,12 +61,20 @@ Os exemplos são caminhos candidatos e podem mudar. Todas as rotas privadas deve
 
 - `GET /workspace/:workspaceId/properties` — propriedades visíveis ao utilizador, com paginação/filtros se necessários; devolver resumo consistente com grants.
 - `GET /workspace/:workspaceId/properties/:propertyId` — detalhe com parcelas e revisão.
-- `POST /workspace/:workspaceId/properties` — criar propriedade e, opcionalmente, parcelas iniciais numa transação; autorização de criação/gestão.
+- `POST /workspace/:workspaceId/properties` — criar propriedade; a implementação inicial restringe criação ao owner, pois grants atuais são scoped a uma propriedade existente.
 - `PATCH /workspace/:workspaceId/properties/:propertyId` — editar campos suportados e validar `baseRevision`/revisão.
 - `POST /workspace/:workspaceId/properties/:propertyId/archive` (ou ação equivalente acordada) — arquivar sem apagar histórico.
-- Rotas análogas para listar/criar/editar/arquivar parcelas dentro da propriedade.
+- `GET/POST /workspace/:workspaceId/properties/:propertyId/parcels`, `PATCH .../:parcelId` e `POST .../:parcelId/archive` — gerir parcelas sob a propriedade pai autorizada.
 
 Os campos finais devem refletir o schema: `textualLocation`, `declaredAreaHa`, `oliveVarieties` e `archivedAt`. `municipality`/`notes` do mock só permanecem se houver decisão de contrato/schema.
+
+#### Implementado nesta fatia
+
+- DTOs Nest usam schemas compartilhados de leitura, criação, patch e arquivo; `declaredAreaHa` é serializado como decimal string e `oliveVarieties: null` como SQL `NULL`.
+- Managers só consultam propriedades com `property.consult`; alterações exigem `property.manage` no `propertyId`. Parcelas são limitadas ao pai e usam `parcel.consult`/`parcel.manage` no mesmo `propertyId`; IDs de parcelas de outro pai não são aceites.
+- Criação de propriedade é owner-only. Criar parcelas exige `parcel.manage` e propriedade existente/não arquivada. Edições usam `baseRevision`; arquivos são soft archive.
+- `property.spec.ts` cobre autorização, escopo do pai, serialização, revisão e arquivo; `property.integration.test.cjs` exercita HTTP e persistência PostgreSQL, incluindo respostas negativas; `p5-contracts.test.ts` verifica defaults e patches vazios.
+- `npm run test:integration -w backend` executa estes cenários e o smoke de health contra `TEST_DATABASE_URL`, que deve ser uma base descartável com migrations aplicadas.
 
 ### Campanhas
 

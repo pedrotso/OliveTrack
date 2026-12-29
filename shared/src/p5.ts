@@ -44,6 +44,31 @@ export const p5PropertySchema = z.object({
   archivedAt: p5DateTimeSchema.nullable(),
 })
 
+const p5PropertyWriteFieldsSchema = z.object({
+  name: z.string().trim().min(1),
+  textualLocation: z.string().trim().min(1),
+  declaredAreaHa: p5DecimalSchema.nullable(),
+  oliveVarieties: z.array(z.string().trim().min(1)).nullable(),
+})
+
+export const p5PropertyCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  textualLocation: z.string().trim().min(1),
+  declaredAreaHa: p5DecimalSchema.nullable().optional().default(null),
+  oliveVarieties: z.array(z.string().trim().min(1)).nullable().optional().default(null),
+})
+
+export const p5PropertyUpdateSchema = z.object({
+  baseRevision: p5RevisionSchema,
+  ...p5PropertyWriteFieldsSchema.partial().shape,
+}).refine((property) => Object.keys(property).some((key) => key !== 'baseRevision'), {
+  message: 'At least one property field must be provided.',
+})
+
+export const p5PropertyArchiveSchema = z.object({
+  baseRevision: p5RevisionSchema,
+})
+
 export const p5ParcelSchema = z.object({
   ...recordFields,
   propertyId: p5IdSchema,
@@ -51,6 +76,29 @@ export const p5ParcelSchema = z.object({
   declaredAreaHa: p5DecimalSchema.nullable(),
   oliveVarieties: z.array(z.string().trim().min(1)).nullable(),
   archivedAt: p5DateTimeSchema.nullable(),
+})
+
+const p5ParcelWriteFieldsSchema = z.object({
+  name: z.string().trim().min(1),
+  declaredAreaHa: p5DecimalSchema.nullable(),
+  oliveVarieties: z.array(z.string().trim().min(1)).nullable(),
+})
+
+export const p5ParcelCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  declaredAreaHa: p5DecimalSchema.nullable().optional().default(null),
+  oliveVarieties: z.array(z.string().trim().min(1)).nullable().optional().default(null),
+})
+
+export const p5ParcelUpdateSchema = z.object({
+  baseRevision: p5RevisionSchema,
+  ...p5ParcelWriteFieldsSchema.partial().shape,
+}).refine((parcel) => Object.keys(parcel).some((key) => key !== 'baseRevision'), {
+  message: 'At least one parcel field must be provided.',
+})
+
+export const p5ParcelArchiveSchema = z.object({
+  baseRevision: p5RevisionSchema,
 })
 
 export const p5CampaignCoverageSchema = z.object({
@@ -352,7 +400,11 @@ export const p5TicketValuationCreateSchema = p5TicketValuationSchema.omit({
 })
 
 export type P5Property = z.infer<typeof p5PropertySchema>
+export type P5PropertyCreate = z.infer<typeof p5PropertyCreateSchema>
+export type P5PropertyUpdate = z.infer<typeof p5PropertyUpdateSchema>
 export type P5Parcel = z.infer<typeof p5ParcelSchema>
+export type P5ParcelCreate = z.infer<typeof p5ParcelCreateSchema>
+export type P5ParcelUpdate = z.infer<typeof p5ParcelUpdateSchema>
 export type P5Campaign = z.infer<typeof p5CampaignSchema>
 export type P5Worker = z.infer<typeof p5WorkerSchema>
 export type P5WorkerCreate = z.infer<typeof p5WorkerCreateSchema>

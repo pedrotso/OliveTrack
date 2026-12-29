@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  p5ParcelCreateSchema,
+  p5ParcelUpdateSchema,
+  p5PropertyCreateSchema,
+  p5PropertyUpdateSchema,
   p5TicketValuationCreateSchema,
   p5TicketValuationSchema,
   p5WorkerCreateSchema,
@@ -46,6 +50,22 @@ describe('shared P5 contracts', () => {
       baseRevision: 1,
       officialIdType: 'other',
     }).success).toBe(false)
+  })
+
+  it('defaults optional property and parcel metadata and rejects empty patches', () => {
+    expect(p5PropertyCreateSchema.parse({
+      name: 'Finca',
+      textualLocation: 'Jaen',
+    })).toMatchObject({
+      declaredAreaHa: null,
+      oliveVarieties: null,
+    })
+    expect(p5ParcelCreateSchema.parse({ name: 'Parcela' })).toMatchObject({
+      declaredAreaHa: null,
+      oliveVarieties: null,
+    })
+    expect(p5PropertyUpdateSchema.safeParse({ baseRevision: 1 }).success).toBe(false)
+    expect(p5ParcelUpdateSchema.safeParse({ baseRevision: 1 }).success).toBe(false)
   })
 
   it('requires a report date for new valuations but accepts legacy valuations without one', () => {

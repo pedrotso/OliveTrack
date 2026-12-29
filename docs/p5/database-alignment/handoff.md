@@ -2,7 +2,7 @@
 
 **Atualizado:** 2026-12-29
 **Branch:** `fix/p5-database-api-plan`
-**Último commit publicado:** `d4e556626cc970f79b48048fb692f6d7bb026458` — `feat(shared): add validated P5 domain contracts`
+**Último commit publicado:** `b88d1bf23971cf15d155e11816dec36aec422a03` — `feat(api): implement vertical worker domain slice`
 **Estado do commit:** pushed para `origin/fix/p5-database-api-plan`
 **Baseline analisado:** `origin/main` em `f3b3d04` (PR #40). Confirmar se `origin/main` avançou antes de começar nova implementação.
 
@@ -20,9 +20,12 @@ Alinhar o modelo mock do P5 aos modelos e regras reais Prisma/PostgreSQL sem tra
 - [x] Criada migration forward e rollback `20261229010000_p5_domain_contracts`.
 - [x] Preservada compatibilidade: `reportedDate` é nullable para valuations legadas cuja data não pode ser inferida; o schema de criação de novas valuations exige a data.
 - [x] Adicionados testes focados de contratos e ampliados testes de migration para dados legados, novos campos e rollback.
-- [x] Atualizados os documentos 01 e 02 com a implementação e a ressalva de compatibilidade histórica no commit `d4e5566`.
-- [x] Atualizados os documentos 01, 02 e 03 com checklists de estado; criado este handoff para a próxima sessão. Estas alterações documentais ainda estão locais, por commitar.
+- [x] Atualizados os documentos 01, 02 e 03 com a implementação e a ressalva de compatibilidade histórica.
+- [x] Criado este handoff e incluído com a API de trabalhadores no commit publicado `b88d1bf`.
 - [x] Implementada a fatia vertical online da API de trabalhadores: DTOs Nest ligados aos contratos partilhados, autorização por membership/grant/disponibilidade, `Worker.notes`, operações Prisma e testes.
+- [x] Implementada a fatia online de propriedades/parcelas: DTOs Nest ligados aos contratos partilhados, consulta e escrita Prisma com grants scoped, revisão otimista e arquivo.
+- [x] Adicionados testes de integração HTTP/PostgreSQL para propriedades/parcelas, incluindo cenários negativos de autorização, escopo de workspace/propriedade, revisão e arquivo.
+- [x] `npm run test:integration -w backend` passou (2/2) numa base PostgreSQL 16 descartável com todas as migrations aplicadas; o container temporário foi removido.
 - [x] Validados build, typecheck, lint, testes frontend/backend e migration/rollback numa instância PostgreSQL 16 temporária isolada.
 
 ## Porquê
@@ -42,6 +45,7 @@ Alinhar o modelo mock do P5 aos modelos e regras reais Prisma/PostgreSQL sem tra
   - `npm run typecheck`
   - `npm run lint`
   - `npm test`
+  - `npm run test:integration -w backend` com `TEST_DATABASE_URL` para base descartável migrada
   - Teste `backend/prisma/tests/remaining_migrations.py` contra PostgreSQL 16 temporário
   - `git diff --check`
 
@@ -80,23 +84,23 @@ Estas alterações são deste handoff, não fazem parte do commit publicado:
 - [ ] Completar contratos compartilhados de leitura, escrita e drafts para os agregados ainda não cobertos e verificar cada schema contra o Prisma. Atenção especial a `sourceMetadata` e aos formatos JSON persistidos.
 - [x] Implementar DTOs Nest ligados aos contratos partilhados nos limites da API de trabalhadores.
 - [x] Implementar a fatia vertical de trabalhadores: consulta, criação, edição/arquivo, Prisma, workspace/grants, revisão e testes unitários.
-- [ ] Repetir a implementação de API online para propriedades, campanhas, planeamento, presenças, trabalho, entregas e os restantes domínios.
-- [ ] Autorizar explicitamente consulta/edição de `Worker.notes`; não assumir que membership basta.
-- [ ] Depois da primeira fatia, implementar propriedades/parcelas, campanhas/coberturas, planeamento, entregas e os restantes domínios seguindo o plano.
+- [x] Implementar API online de trabalhadores e propriedades/parcelas com testes focados.
+- [x] Autorizar explicitamente consulta de `Worker.notes`; não assumir que membership basta.
+- [ ] Repetir o padrão para campanhas/coberturas, planeamento, presenças, trabalho, entregas e os restantes domínios.
 - [ ] Integrar os hooks/screens com API; substituir mocks apenas nos domínios implementados, mantendo mocks para desenvolvimento.
 - [ ] Desenhar sync server/client e adaptar outbox/IndexedDB após os comandos online estarem definidos.
 - [ ] Especificar o seed SQL apenas quando os contratos/API estiverem estáveis.
 
 ## Limites e estado local conhecido
 
-- A API online CRUD só foi implementada para trabalhadores nesta fatia; os restantes controllers/services P5 continuam sem handlers de domínio. Push/pull de sync também está por implementar.
+- A API online CRUD foi implementada para trabalhadores e propriedades/parcelas; os restantes controllers/services P5 continuam sem handlers de domínio. Push/pull de sync também está por implementar.
 - Os contratos partilhados são uma fundação inicial; não declarar a Fase 1 completa.
 - As screens P5 não foram ligadas à API e os consumidores ainda dependem dos view models/mocks.
-- No momento da criação deste handoff, `.gitignore` tem uma alteração local preexistente (`node_modules`) que não pertence ao commit P5. Não a apagar nem incluir sem confirmação do utilizador.
-- As atualizações documentais e a implementação da API de trabalhadores estão no worktree, mas ainda não foram commitadas nem enviadas.
-- O teste PostgreSQL foi executado numa instância temporária isolada; a base de desenvolvimento ativa não foi usada. O container temporário foi removido.
+- A alteração de `.gitignore` (`node_modules`) foi incluída no commit `b88d1bf` a pedido do utilizador.
+- As alterações da API de propriedades/parcelas e atualizações documentais desta fatia estão no worktree e ainda não foram commitadas nem enviadas.
+- Os testes PostgreSQL foram executados numa instância temporária isolada; a base de desenvolvimento ativa não foi usada. O container temporário foi removido.
 - Não há PR associado confirmado a este commit.
 
 ## Prompt para continuar numa nova sessão
 
-> Lê `docs/p5/database-alignment/handoff.md` e os três documentos `01-diferencas-mocks-schema.md`, `02-plano-alinhamento-p5.md` e `03-plano-api-p5-1.md`. Confirma a branch, o estado do worktree e se `origin/main` avançou; preserva alterações locais. Continua pelo próximo passo indicado no handoff: iniciar a API online de propriedades/parcelas seguindo o padrão validado dos trabalhadores. Não avances para sync ou migração de screens antes de concluir as fatias de API online e os respetivos testes.
+> Lê `docs/p5/database-alignment/handoff.md` e os três documentos `01-diferencas-mocks-schema.md`, `02-plano-alinhamento-p5.md` e `03-plano-api-p5-1.md`. Confirma a branch, o estado do worktree e se `origin/main` avançou; preserva alterações locais. Continua pelo próximo passo indicado no handoff: implementar a API online de campanhas/coberturas com DTOs Nest, contratos partilhados, grants e testes. Não avances para sync ou migração de screens antes de concluir as fatias de API online e os respetivos testes.
