@@ -1,6 +1,7 @@
 // Worker activity in the profile (UC-07 A9, FR-023(c–e), report section "Worker Activity in the Profile").
 // Only actual work periods count; plans never do. A period counts when it has its task and an end time.
-import type { Attendance, ID, ISODate, User, WorkPeriod } from '../../../mocks/types'
+import { calculatePeriodWorkedMinutes } from '@app/shared'
+import type { Attendance, ID, ISODate, User, WorkBreak, WorkPeriod } from '../../../mocks/types'
 
 export interface ActivityFilter {
   workerId: ID
@@ -44,15 +45,23 @@ export interface WorkerActivity {
   pendingCount: number
 }
 
-const overlapMs = (aStart: number, aEnd: number, bStart: number, bEnd: number) => Math.max(0, Math.min(aEnd, bEnd) - Math.max(aStart, bStart))
-
-/** Counted minutes of a complete period: end − start minus its breaks. */
+/** Counted minutes of a complete period: end − start minus union of non-counted breaks (BR-020). */
 export function countedMinutes(period: WorkPeriod): number {
-  if (!period.end) return 0
-  const start = Date.parse(period.start)
-  const end = Date.parse(period.end)
-  const breaks = period.breaks.reduce((sum, b) => sum + overlapMs(start, end, Date.parse(b.start), Date.parse(b.end)), 0)
-  return Math.max(0, end - start - breaks) / 60000
+  const minutes = calculatePeriodWorkedMinutes(
+    {
+      workerId: period.workerId,
+      actualStart: period.start,
+      actualEnd: period.end,
+      taskCode: period.task,
+    },
+    period.breaks.map((b) => ({
+      workerId: period.workerId,
+      breakStart: b.start,
+      breakEnd: b.end,
+      countsAsWork: (b as WorkBreak & { countsAsWork?: boolean }).countsAsWork ?? false,
+    })),
+  )
+  return minutes ?? 0
 }
 
 export const breakMinutes = (period: WorkPeriod) =>

@@ -1,12 +1,11 @@
 // Date and time helpers for work records. Working dates are business dates in the workspace time
 // zone; periods and breaks are complete instants with an offset (BR-019), so overnight work keeps its
 // start date and daylight-saving changes are handled.
+import { formatHoursAndMinutes } from '@app/shared'
 import type { ClockTime, ISODate, ISODateTime } from '../../../mocks/types'
 import { businessToday, formatDate, instantAt, zonedParts } from '../../../lib/format'
 
 export { businessToday, instantAt, zonedParts }
-
-const pad = (n: number) => String(n).padStart(2, '0')
 
 export function addDays(date: ISODate, days: number): ISODate {
   const d = new Date(`${date}T00:00:00Z`)
@@ -35,10 +34,7 @@ export function minutesBetween(a: ISODateTime, b: ISODateTime): number {
 
 /** 450 → '7 h 30 min', 480 → '8 h', 45 → '45 min'. Durations are summed, never rounded per period (BR-019). */
 export function formatMinutes(total: number): string {
-  const h = Math.floor(total / 60)
-  const m = total % 60
-  if (h === 0) return `${m} min`
-  return m === 0 ? `${h} h` : `${h} h ${pad(m)} min`
+  return formatHoursAndMinutes(total)
 }
 
 /** Instant of a clock time that belongs to a period starting at `startTime` on `date`: earlier times are the next day. */
