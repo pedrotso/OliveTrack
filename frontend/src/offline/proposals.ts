@@ -2,7 +2,7 @@ import type { EntityKind, EntityMap, EvidenceFile, ID } from '../mocks/types'
 import type { LocalDatabase } from './db'
 import { deriveSyncState, isOpen } from './outbox'
 import { toStoreError } from './meta'
-import { operationsFor, refreshRow } from './operations'
+import { operationsFor, refreshRow, releaseFailedOperations, replaceFailedOperations } from './operations'
 import { referencesOf } from './references'
 import {
   ACTIVE_STATES,
@@ -39,20 +39,6 @@ async function dependencyOperationIds(database: LocalDatabase, ids: readonly ID[
     }
   }
   return [...new Set(found)]
-}
-
-async function replaceFailedOperations(database: LocalDatabase, failed: readonly OutboxOperation[], replacementId: ID | null): Promise<void> {
-  if (failed.length === 0) return
-  const failedIds = new Set(failed.map((operation) => operation.operationId))
-  const dependants = await database.outbox
-    .filter((operation) => !failedIds.has(operation.operationId) && operation.dependsOn.some((dependency) => failedIds.has(dependency)))
-    .toArray()
-  for (const dependant of dependants) {
-    const kept = dependant.dependsOn.filter((dependency) => !failedIds.has(dependency))
-    const replacement = replacementId && replacementId !== dependant.operationId ? [replacementId] : []
-    await database.outbox.put({ ...dependant, dependsOn: [...new Set([...kept, ...replacement])] })
-  }
-  await database.outbox.bulkDelete(failed.flatMap((operation) => (operation.seq === undefined ? [] : [operation.seq])))
 }
 
 async function readPickedContent(record: AnyEntity): Promise<Blob | null> {
@@ -197,7 +183,7 @@ export async function removeProposal(context: WriteContext, kind: EntityKind, id
 
       const failed = open.filter((operation) => FAILED_STATES.includes(operation.state))
       const remaining = operations.filter((operation) => !FAILED_STATES.includes(operation.state))
-      await replaceFailedOperations(database, failed, null)
+      await releaseFailedOperations(database, failed, row.acceptedRevision)
       const latest = remaining.filter((operation) => isOpen(operation.state)).at(-1)
       const deletion: OutboxOperation = {
         operationId: context.createId(),
