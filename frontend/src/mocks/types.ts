@@ -1,11 +1,26 @@
-// Domain types used by the P5 screens until the shared contracts of P2.3 (@app/shared) exist.
-// They follow the report's data architecture (Section 9) and use cases UC-05 to UC-18.
-// Replace them in one place when @app/shared exports the real schemas.
+// UI/mock view models remain intentionally distinct from normalized API contracts.
+import type {
+  CampaignStatus,
+  ClockTime,
+  DeliveryStatus,
+  ID,
+  ISODate,
+  ISODateTime,
+  PersistedAttendanceStatus,
+  TaskType,
+  ValueClassification,
+} from '@app/shared'
 
-export type ID = string // UUID generated on the client or the server
-export type ISODate = string // business date, 'YYYY-MM-DD'
-export type ISODateTime = string // instant, ISO 8601 with offset
-export type ClockTime = string // 'HH:MM', 24-hour
+export type {
+  CampaignStatus,
+  ClockTime,
+  DeliveryStatus,
+  ID,
+  ISODate,
+  ISODateTime,
+  TaskType,
+  ValueClassification,
+} from '@app/shared'
 
 /** Local confirmation is not central acceptance (USA-03, AOC-06). */
 export type SyncState = 'local' | 'sending' | 'accepted' | 'review'
@@ -67,8 +82,6 @@ export interface Parcel extends SyncMeta {
   archived: boolean
 }
 
-export type CampaignStatus = 'planned' | 'in_progress' | 'closed'
-
 /** parcelIds null means the whole property. */
 export interface CampaignCoverage {
   propertyId: ID
@@ -100,8 +113,6 @@ export interface Worker extends SyncMeta {
   active: boolean
 }
 
-export type TaskType = 'harvesting' | 'machinery' | 'pruning' | 'transport' | 'general'
-
 /** parcelId null means the whole property. */
 export interface WorkArea {
   propertyId: ID
@@ -125,7 +136,7 @@ export interface WorkPlan extends SyncMeta {
   notes: string | null
 }
 
-export type AttendanceStatus = 'awaiting' | 'present' | 'absent'
+export type AttendanceStatus = PersistedAttendanceStatus | 'awaiting'
 
 /** One shared decision per worker and date within the business. */
 export interface Attendance extends SyncMeta {
@@ -163,8 +174,6 @@ export interface DeliverySource {
   origin: CollectionOrigin | null
   variety: string | null
 }
-
-export type DeliveryStatus = 'in_transport' | 'delivered' | 'cancelled'
 
 export interface Delivery extends SyncMeta {
   campaignId: ID
@@ -224,8 +233,6 @@ export interface Analysis extends SyncMeta {
   yieldPct: number | null
   evidenceIds: ID[]
 }
-
-export type ValueClassification = 'provisional' | 'final'
 
 export interface CooperativeValue extends SyncMeta {
   ticketId: ID

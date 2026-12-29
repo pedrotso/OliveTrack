@@ -1,0 +1,335 @@
+import { z } from 'zod'
+
+export const p5IdSchema = z.uuid()
+export const p5DateSchema = z.iso.date()
+export const p5DateTimeSchema = z.iso.datetime({ offset: true })
+export const p5ClockTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+export const p5DecimalSchema = z.string().regex(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/)
+export const p5RevisionSchema = z.number().int().positive()
+
+export const campaignStatusSchema = z.enum(['planned', 'in_progress', 'closed'])
+export const persistedAttendanceStatusSchema = z.enum(['present', 'absent'])
+export const deliveryStatusSchema = z.enum(['in_transport', 'delivered', 'cancelled'])
+export const valueClassificationSchema = z.enum(['provisional', 'final'])
+export const taskTypeSchema = z.enum(['harvesting', 'machinery', 'pruning', 'transport', 'general'])
+export const officialIdTypeSchema = z.enum(['dni', 'nie', 'other'])
+
+export type ID = string
+export type ISODate = string
+export type ISODateTime = string
+export type ClockTime = string
+export type CampaignStatus = z.infer<typeof campaignStatusSchema>
+export type PersistedAttendanceStatus = z.infer<typeof persistedAttendanceStatusSchema>
+export type DeliveryStatus = z.infer<typeof deliveryStatusSchema>
+export type ValueClassification = z.infer<typeof valueClassificationSchema>
+export type TaskType = z.infer<typeof taskTypeSchema>
+export type OfficialIdType = z.infer<typeof officialIdTypeSchema>
+
+const recordFields = {
+  id: p5IdSchema,
+  workspaceId: p5IdSchema,
+  revision: p5RevisionSchema,
+  createdAt: p5DateTimeSchema,
+  updatedAt: p5DateTimeSchema,
+}
+
+const nullableText = z.string().trim().min(1).nullable()
+
+export const p5PropertySchema = z.object({
+  ...recordFields,
+  name: z.string().trim().min(1),
+  textualLocation: z.string().trim().min(1),
+  declaredAreaHa: p5DecimalSchema.nullable(),
+  oliveVarieties: z.array(z.string().trim().min(1)).nullable(),
+  archivedAt: p5DateTimeSchema.nullable(),
+})
+
+export const p5ParcelSchema = z.object({
+  ...recordFields,
+  propertyId: p5IdSchema,
+  name: z.string().trim().min(1),
+  declaredAreaHa: p5DecimalSchema.nullable(),
+  oliveVarieties: z.array(z.string().trim().min(1)).nullable(),
+  archivedAt: p5DateTimeSchema.nullable(),
+})
+
+export const p5CampaignCoverageSchema = z.object({
+  propertyId: p5IdSchema,
+  parcelId: p5IdSchema.nullable(),
+})
+
+export const p5CampaignSchema = z.object({
+  ...recordFields,
+  name: z.string().trim().min(1),
+  plannedStartDate: p5DateSchema,
+  actualStartDate: p5DateSchema.nullable(),
+  actualEndDate: p5DateSchema.nullable(),
+  archivedAt: p5DateTimeSchema.nullable(),
+  lifecycleStatus: campaignStatusSchema,
+  coverage: z.array(p5CampaignCoverageSchema),
+})
+
+const p5WorkerFieldsSchema = z.object({
+  ...recordFields,
+  fullName: z.string().trim().min(1),
+  telephone: z.string().trim().min(1),
+  officialIdType: officialIdTypeSchema,
+  officialIdCountry: z.string().trim().min(1),
+  officialIdNumber: z.string().trim().min(1),
+  officialIdDescription: nullableText,
+  fiscalId: nullableText,
+  capabilityDescription: nullableText,
+  notes: nullableText,
+  canOperateMachinery: z.boolean(),
+  archivedAt: p5DateTimeSchema.nullable(),
+})
+
+const validateWorkerIdDescription = (
+  worker: Pick<z.infer<typeof p5WorkerFieldsSchema>, 'officialIdType' | 'officialIdDescription'>,
+  ctx: z.RefinementCtx,
+) => {
+  if (worker.officialIdType === 'other' && !worker.officialIdDescription) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['officialIdDescription'],
+      message: 'A description is required for an other official ID type.',
+    })
+  }
+  if (worker.officialIdType !== 'other' && worker.officialIdDescription !== null) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['officialIdDescription'],
+      message: 'A description is only valid for an other official ID type.',
+    })
+  }
+}
+
+export const p5WorkerSchema = p5WorkerFieldsSchema.superRefine(validateWorkerIdDescription)
+
+export const p5WorkerCreateSchema = p5WorkerFieldsSchema.omit({
+  id: true,
+  workspaceId: true,
+  revision: true,
+  createdAt: true,
+  updatedAt: true,
+  archivedAt: true,
+}).superRefine(validateWorkerIdDescription)
+
+const p5WorkBreakFieldsSchema = z.object({
+  attendanceId: p5IdSchema,
+  workerId: p5IdSchema,
+  breakStart: p5DateTimeSchema,
+  breakEnd: p5DateTimeSchema,
+  captureTimezone: z.string().trim().min(1),
+  countsAsWork: z.boolean(),
+})
+
+export const p5WorkBreakSchema = p5WorkBreakFieldsSchema.extend({
+  ...recordFields,
+}).refine((period) => Date.parse(period.breakEnd) > Date.parse(period.breakStart), {
+  path: ['breakEnd'],
+  message: 'Break end must be after its start.',
+})
+
+export const p5WorkBreakCreateSchema = p5WorkBreakFieldsSchema.refine(
+  (period) => Date.parse(period.breakEnd) > Date.parse(period.breakStart),
+  { path: ['breakEnd'], message: 'Break end must be after its start.' },
+)
+
+export const p5PlannedWorkPeriodSchema = z.object({
+  ...recordFields,
+  assignmentId: p5IdSchema,
+  workerId: p5IdSchema,
+  plannedStart: p5DateTimeSchema,
+  plannedEnd: p5DateTimeSchema,
+  captureTimezone: z.string().trim().min(1),
+  taskCode: taskTypeSchema.nullable(),
+}).refine((period) => Date.parse(period.plannedEnd) > Date.parse(period.plannedStart), {
+  path: ['plannedEnd'],
+  message: 'Planned period end must be after its start.',
+})
+
+export const p5PlannedBreakSchema = z.object({
+  ...recordFields,
+  assignmentId: p5IdSchema,
+  workerId: p5IdSchema,
+  breakStart: p5DateTimeSchema,
+  breakEnd: p5DateTimeSchema,
+  captureTimezone: z.string().trim().min(1),
+  countsAsWork: z.boolean(),
+}).refine((period) => Date.parse(period.breakEnd) > Date.parse(period.breakStart), {
+  path: ['breakEnd'],
+  message: 'Break end must be after its start.',
+})
+
+export const p5PlannedAssignmentSchema = z.object({
+  ...recordFields,
+  planId: p5IdSchema,
+  workerId: p5IdSchema,
+  propertyId: p5IdSchema,
+  parcelId: p5IdSchema.nullable(),
+  periods: z.array(p5PlannedWorkPeriodSchema),
+  breaks: z.array(p5PlannedBreakSchema),
+})
+
+export const p5WorkPlanSchema = z.object({
+  ...recordFields,
+  campaignId: p5IdSchema,
+  workDate: p5DateSchema,
+  assignments: z.array(p5PlannedAssignmentSchema),
+})
+
+export const p5WorkPeriodSchema = z.object({
+  ...recordFields,
+  assignmentId: p5IdSchema,
+  workerId: p5IdSchema,
+  actualStart: p5DateTimeSchema,
+  actualEnd: p5DateTimeSchema,
+  captureTimezone: z.string().trim().min(1),
+  taskCode: taskTypeSchema,
+}).refine((period) => Date.parse(period.actualEnd) > Date.parse(period.actualStart), {
+  path: ['actualEnd'],
+  message: 'Work period end must be after its start.',
+})
+
+export const p5AttendanceSchema = z.object({
+  ...recordFields,
+  workerId: p5IdSchema,
+  workDate: p5DateSchema,
+  attendanceStatus: persistedAttendanceStatusSchema,
+})
+
+export const p5DeliverySchema = z.object({
+  ...recordFields,
+  campaignId: p5IdSchema,
+  destinationName: z.string().trim().min(1),
+  deliveredAt: p5DateTimeSchema.nullable(),
+  cancelledAt: p5DateTimeSchema.nullable(),
+  cancelledByUserId: p5IdSchema.nullable(),
+  cancellationReason: nullableText,
+  deliveryStatus: deliveryStatusSchema,
+})
+
+export const p5TransportRecordSchema = z.object({
+  ...recordFields,
+  deliveryId: p5IdSchema,
+  driverWorkerId: p5IdSchema,
+  vehicleReference: z.string().trim().min(1),
+  departureAt: p5DateTimeSchema.nullable(),
+  transportDocumentReference: nullableText,
+  declaredOriginPropertyId: p5IdSchema.nullable(),
+  declaredOriginParcelId: p5IdSchema.nullable(),
+})
+
+export const p5OliveBatchSchema = z.object({
+  ...recordFields,
+  deliveryId: p5IdSchema,
+  propertyId: p5IdSchema,
+  parcelId: p5IdSchema.nullable(),
+  collectionOrigin: z.string().trim().min(1),
+  knownWeightKg: p5DecimalSchema.nullable(),
+  reportedVariety: nullableText,
+  harvestingMethod: nullableText,
+})
+
+export const p5ReportedWeightSchema = z.object({
+  label: z.string().trim().min(1),
+  weightKg: p5DecimalSchema.nullable(),
+  unit: z.string().trim().min(1).nullable(),
+})
+
+export const p5TicketSourceMetadataSchema = z.object({
+  reference: nullableText,
+  cooperative: nullableText,
+  sharecropPct: p5DecimalSchema.nullable(),
+  processingStart: p5DateTimeSchema.nullable(),
+  processingEnd: p5DateTimeSchema.nullable(),
+  printedDurationSec: z.number().int().nonnegative().nullable(),
+  penaltyIncluded: z.boolean().nullable(),
+  adjustments: nullableText,
+})
+
+export const p5WeighingTicketSchema = z.object({
+  ...recordFields,
+  deliveryId: p5IdSchema,
+  assignedWeightKg: p5DecimalSchema.nullable(),
+  reportedWeights: z.array(p5ReportedWeightSchema).nullable(),
+  sourceMetadata: p5TicketSourceMetadataSchema.nullable(),
+  sourceDate: p5DateSchema.nullable(),
+  reportedDurationSeconds: z.number().int().nonnegative().nullable(),
+  weighingStartedAt: p5DateTimeSchema.nullable(),
+  weighingEndedAt: p5DateTimeSchema.nullable(),
+  excessTimeValue: p5DecimalSchema.nullable(),
+  excessTimeUnit: nullableText,
+})
+
+export const p5YieldAnalysisSourceMetadataSchema = z.object({
+  reference: nullableText,
+  entity: nullableText,
+})
+
+export const p5YieldAnalysisSchema = z.object({
+  ...recordFields,
+  deliveryId: p5IdSchema,
+  yieldPercentage: p5DecimalSchema,
+  analysisDate: p5DateSchema.nullable(),
+  sourceMetadata: p5YieldAnalysisSourceMetadataSchema.nullable(),
+})
+
+export const p5TicketAdjustmentSchema = z.object({
+  ...recordFields,
+  ticketId: p5IdSchema,
+  adjustmentType: z.string().trim().min(1),
+  reportedValue: p5DecimalSchema,
+  unit: z.string().trim().min(1),
+  applicationStatus: nullableText,
+})
+
+export const p5StoredFileSchema = z.object({
+  ...recordFields,
+  storageKey: z.string().trim().min(1),
+  originalFilename: z.string().trim().min(1),
+  mediaType: z.string().trim().min(1),
+  byteSize: z.number().int().nonnegative(),
+  contentHash: nullableText,
+  availableAt: p5DateTimeSchema.nullable(),
+})
+
+export const p5TicketValuationSchema = z.object({
+  ...recordFields,
+  ticketId: p5IdSchema,
+  amount: p5DecimalSchema,
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  valuationStatus: valueClassificationSchema,
+  reportedDate: p5DateSchema.nullable(),
+  sourceReference: nullableText,
+  observations: nullableText,
+})
+
+export const p5TicketValuationCreateSchema = p5TicketValuationSchema.omit({
+  id: true,
+  workspaceId: true,
+  revision: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  reportedDate: p5DateSchema,
+})
+
+export type P5Property = z.infer<typeof p5PropertySchema>
+export type P5Parcel = z.infer<typeof p5ParcelSchema>
+export type P5Campaign = z.infer<typeof p5CampaignSchema>
+export type P5Worker = z.infer<typeof p5WorkerSchema>
+export type P5Attendance = z.infer<typeof p5AttendanceSchema>
+export type P5WorkBreak = z.infer<typeof p5WorkBreakSchema>
+export type P5WorkPlan = z.infer<typeof p5WorkPlanSchema>
+export type P5WorkPeriod = z.infer<typeof p5WorkPeriodSchema>
+export type P5Delivery = z.infer<typeof p5DeliverySchema>
+export type P5TransportRecord = z.infer<typeof p5TransportRecordSchema>
+export type P5OliveBatch = z.infer<typeof p5OliveBatchSchema>
+export type P5WeighingTicket = z.infer<typeof p5WeighingTicketSchema>
+export type P5YieldAnalysis = z.infer<typeof p5YieldAnalysisSchema>
+export type P5TicketAdjustment = z.infer<typeof p5TicketAdjustmentSchema>
+export type P5StoredFile = z.infer<typeof p5StoredFileSchema>
+export type P5TicketValuation = z.infer<typeof p5TicketValuationSchema>
+export type P5TicketValuationCreate = z.infer<typeof p5TicketValuationCreateSchema>
