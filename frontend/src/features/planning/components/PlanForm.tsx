@@ -17,7 +17,6 @@ import { DateInput } from '../../../components/ui/DateInput'
 import { Field } from '../../../components/ui/Field'
 import { InlineAlert } from '../../../components/ui/InlineAlert'
 import { SearchInput } from '../../../components/ui/SearchInput'
-import { TextArea } from '../../../components/ui/TextArea'
 import { useToast } from '../../../components/ui/toastContext'
 import { weekdayName } from '../lib/dates'
 import {
@@ -54,6 +53,7 @@ interface PlanFormProps {
   plans: WorkPlan[]
   /** Actual work of this campaign (A6, A12). */
   periods: WorkPeriod[]
+  actualWorkAvailable?: boolean
   refs: ReferenceMaps
   workers: Worker[]
   today: ISODate
@@ -90,7 +90,7 @@ function partSummary(part: Part, refs: ReferenceMaps, multiArea: boolean) {
 }
 
 /** The plan form (UC-08): steps in one scroll, then one independent daily plan per date (step 10). */
-export function PlanForm({ title, campaign, editing, initialDraft, initialSource, plans, periods, refs, workers, today }: PlanFormProps) {
+export function PlanForm({ title, campaign, editing, initialDraft, initialSource, plans, periods, actualWorkAvailable = true, refs, workers, today }: PlanFormProps) {
   const navigate = useNavigate()
   const { user, workspace, online } = useSession()
   const { showToast } = useToast()
@@ -145,7 +145,7 @@ export function PlanForm({ title, campaign, editing, initialDraft, initialSource
   // ---- Sources (A5, A6) ----
   const applySource = (assignments: Parameters<typeof eligibleSource>[0], label: string) => {
     const { kept, note } = eligibleSource(assignments, campaign, refs, user)
-    setDraft((d) => ({ ...draftFromAssignments(kept, d.dates, d.notes), notes: d.notes }))
+    setDraft((d) => draftFromAssignments(kept, d.dates))
     setSource({ label, note })
     setSheet(null)
   }
@@ -158,12 +158,11 @@ export function PlanForm({ title, campaign, editing, initialDraft, initialSource
     setSaving(true)
     setSaveFailed(false)
     const proposal = assignmentsFromDraft(draft)
-    const notes = draft.notes.trim() || null
     const records: WorkPlan[] = editing
-      ? [{ ...editing, assignments: combine(editing.assignments, proposal, 'replace', visible), notes }]
+      ? [{ ...editing, assignments: combine(editing.assignments, proposal, 'replace', visible) }]
       : draft.dates.map((date) => {
           const existing = existingOn(date)[0]
-          if (existing) return { ...existing, assignments: combine(existing.assignments, proposal, choice, visible), notes: notes ?? existing.notes }
+          if (existing) return { ...existing, assignments: combine(existing.assignments, proposal, choice, visible) }
           return {
             id: newId(),
             workspaceId: workspace.id,
@@ -173,7 +172,6 @@ export function PlanForm({ title, campaign, editing, initialDraft, initialSource
             campaignId: campaign.id,
             date,
             assignments: proposal,
-            notes,
           }
         })
     try {
@@ -286,9 +284,11 @@ export function PlanForm({ title, campaign, editing, initialDraft, initialSource
               <Button variant="secondary" icon={Copy} onClick={() => setSheet('copy')}>
                 Copy a plan
               </Button>
-              <Button variant="secondary" icon={History} onClick={() => setSheet('actual')}>
-                Use actual work
-              </Button>
+              {actualWorkAvailable && (
+                <Button variant="secondary" icon={History} onClick={() => setSheet('actual')}>
+                  Use actual work
+                </Button>
+              )}
             </div>
           </Card>
         )}
@@ -571,9 +571,6 @@ export function PlanForm({ title, campaign, editing, initialDraft, initialSource
           )}
         </Step>
 
-        <Field label="Notes" hint="Optional, e.g. which crew goes where.">
-          <TextArea rows={3} value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />
-        </Field>
       </div>
 
       <CopyPlanSheet

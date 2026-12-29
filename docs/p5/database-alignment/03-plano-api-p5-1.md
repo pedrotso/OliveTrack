@@ -13,23 +13,25 @@ Este documento é um plano, não uma especificação final de rotas nem uma impl
 - [x] A fatia vertical de trabalhadores tem handlers Nest, DTOs ligados aos schemas partilhados, operações Prisma e testes.
 - [x] A fatia de propriedades/parcelas tem handlers Nest, DTOs ligados aos schemas partilhados, operações Prisma, grants e testes.
 - [x] A fatia de campanhas/coberturas tem handlers Nest, DTOs ligados aos schemas partilhados, operações Prisma, grants scoped e testes.
+- [x] API online de planeamento implementada com leitura por workspace/campanha/intervalo e gravação diária transacional com revisão otimista.
+- [x] Login real e repository frontend ligados às APIs de propriedades, parcelas, campanhas, trabalhadores e planeamento; mock mode de desenvolvimento mantido.
 - [ ] Os restantes domínios P5 ainda não têm handlers CRUD/DTOs ligados aos schemas; auth/workspace têm de ser aplicados por endpoint.
-- [ ] Nenhuma screen P5 foi ligada à API nesta etapa; mock/repository e outbox continuam por adaptar.
+- [ ] Screens de trabalho, presenças, entregas e os restantes domínios ainda dependem de APIs por implementar.
 - [x] Fatias de trabalhadores, propriedades/parcelas e campanhas/coberturas implementadas, incluindo autorização e revisão otimista.
-- [x] API online de campanhas/coberturas implementada; próxima fatia recomendada: planeamento online. Manter sync e migração de screens fora do âmbito até os domínios online estarem definidos.
+- [x] API online de campanhas/coberturas e planeamento implementada. O próximo passo é cobrir APIs dos domínios restantes e desenhar sync; a ligação atual não implementa sincronização offline.
 
 ## Estado atual verificado
 
 - `backend/src/modules/auth/auth.controller.ts` expõe registo, verificação de email, login/logout, `/auth/me`, revalidação e password. Rotas privadas usam `AuthGuard` e recebem `AuthenticatedRequest` com sessão/identidade.
 - `backend/src/modules/workspace/access-policy.guard.ts` valida UUID do workspace, autenticação e membership/owner/grant. Decorators disponíveis: `RequireWorkspaceOwner`, `RequireWorkspaceMember` e `RequireWorkspaceOperation`.
 - `backend/src/modules/auth/auth.permissions.ts` já define operações relevantes: `property.consult`, `parcel.consult`, `campaign.consult`, `worker.consult`, `work_plan.consult`, `work_plan.create`, `work_plan.edit`; e operações privilegiadas `property.manage`, `parcel.manage`, `worker.create`, `worker.update`, `campaign.create`, `campaign.coverage.manage`, `campaign.lifecycle.manage`.
-- `backend/src/modules/worker/`, `property/` e `campaign/` implementam handlers/serviços de domínio; `planning/` continua sem handlers HTTP de domínio.
+- `backend/src/modules/worker/`, `property/`, `campaign/` e `planning/` implementam handlers/serviços de domínio.
 - `backend/src/modules/sync/sync.controller.ts` só injeta o service; `sync.service.ts` está vazio.
 - As tabelas Prisma para identidade, grants, propriedades, parcelas, campanhas, cobertura, trabalhadores, planos, atribuições e períodos planeados existem na `origin/main` usada como referência. A branch `fix/p5-database-api-plan` também adiciona notas do trabalhador, variedade/método reportados em lotes e metadados da data/referência/observações de valuation.
 - A implementação local do P3.3 cobre IndexedDB e outbox no browser, mas o documento `docs/p3.3-offline-storage.md` descreve P4.2 como consumidor futuro. Não há endpoint de push/pull funcional no módulo sync atual.
 - O commit `d4e5566` adiciona contratos Zod/tipos partilhados iniciais. Estes ainda não substituem todos os tipos mock nem são usados como DTOs dos controllers Nest.
 
-Consequência: a API online de trabalhadores, propriedades/parcelas e campanhas/coberturas existe, mas os restantes domínios P5 ainda não estão disponíveis e não há sincronização servidor-cliente funcional.
+Consequência: login e os domínios de propriedades/parcelas, campanhas/coberturas, trabalhadores e planeamento usam a API online. Trabalho, presenças, entregas e sync servidor-cliente continuam por implementar.
 
 ## Arquitetura proposta
 
@@ -121,6 +123,14 @@ Os DTOs devem corresponder a `fullName`, `telephone`, `officialIdType`, `officia
 - Operações de atribuição e períodos planeados: guardar/remover trabalhadores e áreas; guardar períodos planeados e pausas com timezone de captura.
 - Consultas de referência para os ecrãs: campanhas ativas, propriedades/parcelas incluídas e trabalhadores acessíveis.
 
+#### Implementado nesta fatia
+
+- `GET /workspace/:workspaceId/plans` aceita filtros de campanha e intervalo; `GET .../plans/:planId` devolve o plano visível; `PUT .../campaigns/:campaignId/plans/:workDate` cria ou atualiza o agregado diário.
+- O save verifica workspace, campanha, cobertura, propriedade/parcela/trabalhador ativos, disponibilidade do manager, permissões por propriedade e conflitos de períodos. Usa transação, `baseRevision` e impede alterar planos de campanhas fechadas.
+- Managers recebem apenas atribuições no seu âmbito. Ao guardar, atribuições fora do âmbito são preservadas pelo servidor.
+- O frontend transforma horários no fuso de negócio do workspace, guarda pausas explícitas e usa os endpoints de plano; o modo de desenvolvimento continua a usar fixtures locais.
+- A origem “usar trabalho real” fica indisponível enquanto a API de trabalho não existir. Sync/offline e restantes domínios não fazem parte desta implementação.
+
 A gravação tem de ser transacional quando atualiza plano, atribuições, períodos ou pausas. Deve verificar campanha, trabalhador e área no mesmo workspace, cobertura da campanha, estado ativo do trabalhador e conflitos/duplicados conforme regras de negócio.
 
 ## Autenticação e autorização
@@ -202,8 +212,8 @@ A API P5.1 pode considerar-se funcional quando propriedades, campanhas/cobertura
 1. [x] Fechar decisões de modelo do documento 01 (campos sem equivalente, drafts e enums).
 2. [x] Criar a fundação inicial dos schemas/tipos compartilhados; [ ] completar contratos de leitura/comando por domínio e DTOs Nest.
 3. [ ] Confirmar/testar política de grants para criação e âmbito de leitura.
-4. [x] Implementar e testar as fatias online de trabalhadores, propriedades/parcelas e campanhas/coberturas; [ ] aplicar o padrão aos outros domínios com revisão e autorização.
-5. [ ] Integrar frontend por domínio, começando por propriedades/parcelas, campanhas/coberturas, trabalhadores e depois planeamento.
+4. [x] Implementar as fatias online de trabalhadores, propriedades/parcelas, campanhas/coberturas e planeamento com autorização e revisão otimista; [ ] aplicar o padrão aos domínios restantes.
+5. [x] Integrar login e frontend por domínio para propriedades/parcelas, campanhas/coberturas, trabalhadores e planeamento, mantendo mocks para desenvolvimento.
 6. [ ] Implementar batch sync transversal usando as mesmas regras dos comandos online.
 7. [ ] Ligar IndexedDB/outbox e validar fluxos online/offline.
 8. [ ] Só então desenhar seed SQL contra o modelo e API estabilizados.

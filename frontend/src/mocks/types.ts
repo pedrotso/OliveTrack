@@ -70,6 +70,8 @@ export interface Property extends SyncMeta {
   name: string
   municipality: string | null
   declaredAreaHa: number | null
+  /** Full API variety list retained across edits; the P5 form currently shows location/area only. */
+  oliveVarieties?: string[] | null
   archived: boolean
   notes: string | null
 }
@@ -79,6 +81,8 @@ export interface Parcel extends SyncMeta {
   name: string
   declaredAreaHa: number | null
   variety: string | null
+  /** Full API variety list retained when the view model displays a single label. */
+  varieties?: string[] | null
   archived: boolean
 }
 
@@ -108,6 +112,8 @@ export interface Worker extends SyncMeta {
   idNumber: string | null
   idDocumentType: IdDocumentType | null
   country: string | null
+  /** Optional profile notes added by the persistent worker contract. */
+  notes?: string | null
   isDriver: boolean
   canOperateMachinery: boolean
   active: boolean
@@ -119,13 +125,22 @@ export interface WorkArea {
   parcelId: ID | null
 }
 
+/** A planned break is a time interval with an explicit work-counting rule. */
+export interface PlannedBreak {
+  start: ClockTime
+  end: ClockTime
+  countsAsWork: boolean
+}
+
 export interface PlanAssignment {
   workerId: ID
   area: WorkArea
   task: TaskType | null
   start: ClockTime | null
   end: ClockTime | null
+  /** Presentation total retained for schedule summaries; `breaks` is the writable source. */
   breakMinutes: number | null
+  breaks: PlannedBreak[]
 }
 
 /** A plan never counts as actual work in any indicator. */
@@ -133,7 +148,6 @@ export interface WorkPlan extends SyncMeta {
   campaignId: ID
   date: ISODate
   assignments: PlanAssignment[]
-  notes: string | null
 }
 
 export type AttendanceStatus = PersistedAttendanceStatus | 'awaiting'

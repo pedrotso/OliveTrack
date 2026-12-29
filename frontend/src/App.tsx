@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AppRoutes from './AppRoutes'
 import { setRepository } from './data/repository'
 import { SessionProvider } from './data/SessionProvider'
+import { ApiAuthProvider, useApiAuth } from './data/ApiAuthProvider'
 import { createLocalRepository, type LocalDatabase } from './offline'
 import { createMockRepository, mockUsers, mockWorkspaces } from './mocks'
 import DevToolbar from './mocks/DevToolbar'
@@ -24,24 +25,31 @@ if (devSession) {
   setRepository(devLocalStore ? createLocalRepository({ userId: mockUsers[0].id, onOpen: seedLocalStore }) : createMockRepository())
 }
 
+function RemoteRoutes() {
+  const { status } = useApiAuth()
+  return <AppRoutes sessionStatus={status} authEnabled />
+}
+
 export default function App() {
   const routes = (
     <BrowserRouter>
       <ToastProvider>
-        <AppRoutes sessionStatus={devSession ? 'authenticated' : 'signed-out'} />
-        {devSession && <DevToolbar />}
+        <ApiAuthProvider enabled={!devSession}>
+          {devSession ? (
+            <SessionProvider users={mockUsers} workspaces={mockWorkspaces}>
+              <AppRoutes sessionStatus="authenticated" />
+              <DevToolbar />
+            </SessionProvider>
+          ) : (
+            <RemoteRoutes />
+          )}
+        </ApiAuthProvider>
       </ToastProvider>
     </BrowserRouter>
   )
   return (
     <QueryClientProvider client={queryClient}>
-      {devSession ? (
-        <SessionProvider users={mockUsers} workspaces={mockWorkspaces}>
-          {routes}
-        </SessionProvider>
-      ) : (
-        routes
-      )}
+      {routes}
     </QueryClientProvider>
   )
 }

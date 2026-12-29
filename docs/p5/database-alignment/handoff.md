@@ -2,9 +2,9 @@
 
 **Atualizado:** 2026-12-29
 **Branch:** `fix/p5-database-api-plan`
-**Último commit publicado:** `27c730546140898b2788814e4dc40706a3a5e2de` — `feat(api): implement property and parcel vertical slice`
+**Último commit publicado:** `95c973bdef8fd83165a0d0e41c65048aa44e8e5c` — `feat(api): implement campaign and coverage slice`
 **Estado do commit:** pushed para `origin/fix/p5-database-api-plan`
-**Baseline analisado:** `origin/main` em `f3b3d04` (PR #40). Confirmar se `origin/main` avançou antes de começar nova implementação.
+**Estado verificado antes desta atualização:** worktree limpo e `HEAD` igual a `origin/fix/p5-database-api-plan`. Em 2026-12-29, `origin/main` continua em `f3b3d04` (PR #40); voltar a confirmar antes da próxima implementação.
 
 ## Objetivo do trabalho
 
@@ -29,7 +29,7 @@ Alinhar o modelo mock do P5 aos modelos e regras reais Prisma/PostgreSQL sem tra
 - [x] Implementada a fatia online de campanhas/coberturas: consulta filtrada por grants, create/update transacionais, cobertura propriedade/parcela validada e lifecycle start/close com revisão.
 - [x] Testes de contratos, service e integração HTTP/PostgreSQL cobrem permissões insuficientes, cobertura parcial de manager, parcela da propriedade errada, revisão obsoleta e transições inválidas.
 - [x] `npm run test:integration -w backend` passou (3/3) numa base PostgreSQL 16 descartável com todas as migrations aplicadas; o container temporário foi removido.
-- [x] Validados build, typecheck, lint, testes frontend/backend e migration/rollback numa instância PostgreSQL 16 temporária isolada.
+- [x] Após a fatia de campanhas: build do backend, typecheck, `npm test` (145 backend e 59 frontend) e integração PostgreSQL (3/3) passaram; container temporário removido.
 
 ## Porquê
 
@@ -69,16 +69,13 @@ Alinhar o modelo mock do P5 aos modelos e regras reais Prisma/PostgreSQL sem tra
 
 O commit também contém a coautoria Copilot. A mensagem segue o estilo detalhado dos commits P5: título de escopo, descrição do que foi feito e porquê.
 
-## Documentação atualizada depois do commit `d4e5566`
+## Histórico publicado
 
-Estas alterações são deste handoff, não fazem parte do commit publicado:
-
-| Ficheiro | Alteração | Motivo |
-|---|---|---|
-| `docs/p5/database-alignment/01-diferencas-mocks-schema.md` | Estado concluído/pendente e baseline atualizado | Evitar repetir decisões e indicar o trabalho de API que falta |
-| `docs/p5/database-alignment/02-plano-alinhamento-p5.md` | Checklists por fase; Fase 1 marcada como parcial e Fase 2 como próximo passo | Dar continuidade acionável sem sugerir que todo o alinhamento está implementado |
-| `docs/p5/database-alignment/03-plano-api-p5-1.md` | Estado da API e ordem de trabalho com checkboxes | Distinguir a fundação partilhada da API ainda por fazer |
-| `docs/p5/database-alignment/handoff.md` | Novo resumo de continuidade, validação, ficheiros e prompt | Permitir retomar noutra sessão usando os documentos do repositório |
+- `d4e5566` — contratos P5 partilhados e migration de alinhamento inicial.
+- `b88d1bf` — API de trabalhadores e alteração de `.gitignore` (`node_modules`), a pedido do utilizador.
+- `27c7305` — API de propriedades/parcelas.
+- `95c973b` — API de campanhas/coberturas, testes e atualização dos documentos 01, 02, 03 e deste handoff.
+- Os quatro commits foram enviados para `origin/fix/p5-database-api-plan`; não há PR associado confirmado.
 
 ## O que falta
 
@@ -89,21 +86,20 @@ Estas alterações são deste handoff, não fazem parte do commit publicado:
 - [x] Implementar a fatia vertical de trabalhadores: consulta, criação, edição/arquivo, Prisma, workspace/grants, revisão e testes unitários.
 - [x] Implementar API online de trabalhadores, propriedades/parcelas e campanhas/coberturas com testes focados.
 - [x] Autorizar explicitamente consulta de `Worker.notes`; não assumir que membership basta.
-- [ ] Repetir o padrão para planeamento, presenças, trabalho, entregas e os restantes domínios, começando por planeamento.
-- [ ] Integrar os hooks/screens com API; substituir mocks apenas nos domínios implementados, mantendo mocks para desenvolvimento.
+- [x] Implementar API de planeamento e ligar autenticação/repository e screens de propriedades, parcelas, campanhas, trabalhadores e planeamento.
+- [ ] Repetir o padrão para presenças, trabalho, entregas e os restantes domínios.
 - [ ] Desenhar sync server/client e adaptar outbox/IndexedDB após os comandos online estarem definidos.
 - [ ] Especificar o seed SQL apenas quando os contratos/API estiverem estáveis.
 
 ## Limites e estado local conhecido
 
-- A API online foi implementada para trabalhadores, propriedades/parcelas e campanhas/coberturas; os restantes controllers/services P5 continuam sem handlers de domínio. Push/pull de sync também está por implementar.
+- A API online e o frontend estão ligados para trabalhadores, propriedades/parcelas, campanhas/coberturas e planeamento; os restantes controllers/services P5 continuam sem handlers de domínio. Push/pull de sync também está por implementar.
 - Os contratos partilhados são uma fundação inicial; não declarar a Fase 1 completa.
-- As screens P5 não foram ligadas à API e os consumidores ainda dependem dos view models/mocks.
+- As screens dos quatro domínios implementados usam o repository online; o modo de desenvolvimento mantém fixtures. Trabalho, presenças e entregas ainda não têm integração API.
 - A alteração de `.gitignore` (`node_modules`) foi incluída no commit `b88d1bf` a pedido do utilizador.
-- As alterações da API de campanhas/coberturas e atualizações documentais desta fatia estão no worktree e ainda não foram commitadas nem enviadas.
-- Os testes PostgreSQL foram executados numa instância temporária isolada; a base de desenvolvimento ativa não foi usada. O container temporário foi removido.
-- Não há PR associado confirmado a este commit.
+- Typecheck de `shared`, `frontend` e `backend` passou após a implementação. Ainda não foi feito build completo, execução de testes, commit ou push desta fatia.
+- Os testes PostgreSQL usaram instâncias temporárias isoladas; a base de desenvolvimento ativa não foi usada e os containers foram removidos.
 
 ## Prompt para continuar numa nova sessão
 
-> Lê `docs/p5/database-alignment/handoff.md` e os três documentos `01-diferencas-mocks-schema.md`, `02-plano-alinhamento-p5.md` e `03-plano-api-p5-1.md`. Confirma a branch, o estado do worktree e se `origin/main` avançou; preserva alterações locais. Continua pelo próximo passo indicado no handoff: implementar a API online de planeamento com contratos partilhados, autorização por workspace/grant e testes. Não avances para sync ou migração de screens antes de concluir as fatias de API online e os respetivos testes.
+> Lê `docs/p5/database-alignment/handoff.md` e os três documentos `01-diferencas-mocks-schema.md`, `02-plano-alinhamento-p5.md` e `03-plano-api-p5-1.md`. Confirma a branch, o estado do worktree e se `origin/main` avançou; preserva alterações locais. Continua com as APIs dos domínios P5 restantes, depois define sync server/client e adapta o outbox/IndexedDB. Mantém explícito que login, propriedades/parcelas, campanhas/coberturas, trabalhadores e planeamento já estão ligados à API online.

@@ -126,7 +126,6 @@ export function DayPlan({ plan, assignments, refs, editTo }: DayPlanProps) {
           {inactive.map((id) => workerName(id, refs.workers)).join(', ')}. The plan keeps them until someone changes it.
         </InlineAlert>
       )}
-      {plan.notes && <p className="text-small">{plan.notes}</p>}
       {groupByArea(assignments).map((group) => (
         <article key={group.key} className={`overflow-hidden rounded-card border bg-surface ${plan.sync === 'accepted' ? 'border-line' : `border-2 ${syncRecordBorder[plan.sync]}`}`}>
           <header className="flex flex-wrap items-center justify-between gap-x-2 border-b border-line px-3 py-2.5">

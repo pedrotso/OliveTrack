@@ -315,6 +315,61 @@ export const p5PlannedAssignmentSchema = z.object({
   breaks: z.array(p5PlannedBreakSchema),
 })
 
+const p5PlannedPeriodInputSchema = z.object({
+  plannedStart: p5DateTimeSchema,
+  plannedEnd: p5DateTimeSchema,
+  captureTimezone: z.string().trim().min(1).max(64),
+  taskCode: taskTypeSchema.nullable(),
+}).refine((period) => Date.parse(period.plannedEnd) > Date.parse(period.plannedStart), {
+  path: ['plannedEnd'],
+  message: 'Planned period end must be after its start.',
+})
+
+const p5PlannedBreakInputSchema = z.object({
+  breakStart: p5DateTimeSchema,
+  breakEnd: p5DateTimeSchema,
+  captureTimezone: z.string().trim().min(1).max(64),
+  countsAsWork: z.boolean(),
+}).refine((pause) => Date.parse(pause.breakEnd) > Date.parse(pause.breakStart), {
+  path: ['breakEnd'],
+  message: 'Planned break end must be after its start.',
+})
+
+export const p5WorkPlanAssignmentInputSchema = z.object({
+  workerId: p5IdSchema,
+  propertyId: p5IdSchema,
+  parcelId: p5IdSchema.nullable().default(null),
+  periods: z.array(p5PlannedPeriodInputSchema),
+  breaks: z.array(p5PlannedBreakInputSchema),
+})
+
+export const p5WorkPlanSaveSchema = z.object({
+  baseRevision: p5RevisionSchema.nullable(),
+  assignments: z.array(p5WorkPlanAssignmentInputSchema).min(1),
+}).superRefine((input, ctx) => {
+  const seen = new Set<string>()
+  input.assignments.forEach((assignment, index) => {
+    const key = `${assignment.workerId}:${assignment.propertyId}:${assignment.parcelId ?? 'all'}`
+    if (seen.has(key)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['assignments', index],
+        message: 'A worker can have only one assignment per work area in a daily plan.',
+      })
+    }
+    seen.add(key)
+  })
+})
+
+export const p5WorkPlanQuerySchema = z.object({
+  campaignId: p5IdSchema.optional(),
+  from: p5DateSchema.optional(),
+  to: p5DateSchema.optional(),
+}).refine((query) => query.from === undefined || query.to === undefined || query.from <= query.to, {
+  path: ['to'],
+  message: 'The end date must be on or after the start date.',
+})
+
 export const p5WorkPlanSchema = z.object({
   ...recordFields,
   campaignId: p5IdSchema,
@@ -477,6 +532,8 @@ export type P5WorkerUpdate = z.infer<typeof p5WorkerUpdateSchema>
 export type P5Attendance = z.infer<typeof p5AttendanceSchema>
 export type P5WorkBreak = z.infer<typeof p5WorkBreakSchema>
 export type P5WorkPlan = z.infer<typeof p5WorkPlanSchema>
+export type P5WorkPlanSave = z.infer<typeof p5WorkPlanSaveSchema>
+export type P5WorkPlanQuery = z.infer<typeof p5WorkPlanQuerySchema>
 export type P5WorkPeriod = z.infer<typeof p5WorkPeriodSchema>
 export type P5Delivery = z.infer<typeof p5DeliverySchema>
 export type P5TransportRecord = z.infer<typeof p5TransportRecordSchema>
