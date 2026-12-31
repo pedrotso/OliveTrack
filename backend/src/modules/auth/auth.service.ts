@@ -62,6 +62,9 @@ const GENERIC_RESET_MESSAGE =
 export class AuthService {
   private readonly failedLoginAttempts = new Map<string, RateLimitBucket>();
 
+  /** Verified against when an email is unknown, so both cases take the same time. */
+  private readonly dummyPasswordHash = hashPassword("dummy-password");
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ConfigService) private readonly config: ConfigService,
@@ -641,15 +644,11 @@ export class AuthService {
       include: { credential: true },
     });
 
-    if (!user || !user.credential) {
-      throw new UnauthorizedException("Invalid email or password.");
-    }
-
     const passwordMatches = await verifyPassword(
       input.password,
-      user.credential.passwordHash,
+      user?.credential?.passwordHash ?? (await this.dummyPasswordHash),
     );
-    if (!passwordMatches) {
+    if (!user?.credential || !passwordMatches) {
       throw new UnauthorizedException("Invalid email or password.");
     }
 

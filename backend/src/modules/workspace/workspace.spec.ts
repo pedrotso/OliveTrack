@@ -780,3 +780,60 @@ describe("Duplicate invitation, resend & revocation bypass fixes", () => {
     }
   });
 });
+
+describe("Invitation for an email with a pending account", () => {
+  it("activates the pending account with the invitee's own details", async () => {
+    const user = { id: MANAGER_USER_ID, name: "M", normalisedEmail: "m@x.es" };
+    const tx = {
+      user: {
+        create: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue(user),
+      },
+      userCredential: { upsert: vi.fn() },
+      authChallenge: { updateMany: vi.fn() },
+      workspaceMembership: { create: vi.fn().mockResolvedValue({ id: MEMBERSHIP_ID }) },
+      accessGrant: { createMany: vi.fn() },
+      workerAvailability: { createMany: vi.fn() },
+      managerInvitation: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      authSession: {
+        create: vi.fn().mockResolvedValue({
+          expiresAt: new Date(Date.now() + 60_000),
+          lastValidatedAt: new Date(),
+          offlineExpiresAt: new Date(Date.now() + 60_000),
+        }),
+      },
+    };
+    const prisma = {
+      managerInvitationToken: {
+        findUnique: vi.fn().mockResolvedValue({
+          invitation: {
+            id: INVITATION_ID,
+            workspaceId: WORKSPACE_ID,
+            recipientEmail: "m@x.es",
+            invitationStatus: "pending",
+            expiresAt: new Date(Date.now() + 60_000),
+            initialGrants: { propertyGrants: [{ propertyId: PROPERTY_ID }] },
+            workspace: { status: "active" },
+            invitedByMembership: { accessStatus: "active", workspaceRole: "owner" },
+          },
+        }),
+      },
+      user: {
+        findUnique: vi.fn().mockResolvedValue({ id: MANAGER_USER_ID, accountStatus: "pending" }),
+      },
+      property: { findMany: vi.fn().mockResolvedValue([{ id: PROPERTY_ID }]) },
+      $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+    } as unknown as PrismaService;
+
+    await new WorkspaceService(prisma, createConfig(), createAuthServiceMock(), mail).acceptInvitation({
+      token: "0123456789abcdef0123456789abcdef",
+      name: "M",
+      password: "ManagerSecret1",
+    });
+
+    expect(tx.user.create).not.toHaveBeenCalled();
+    expect(tx.userCredential.upsert).toHaveBeenCalledTimes(1);
+    expect(tx.authChallenge.updateMany).toHaveBeenCalledTimes(1);
+  });
+});

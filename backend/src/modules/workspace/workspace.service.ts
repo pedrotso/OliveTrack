@@ -604,6 +604,7 @@ export class WorkspaceService {
 
     const now = new Date();
     const tokenHash = hashToken(input.token);
+    let pendingUserId: string | null = null;
 
     const tokenRecord = await this.prisma.managerInvitationToken.findUnique({
       where: { tokenHash },
@@ -674,14 +675,18 @@ export class WorkspaceService {
     } else {
       const existingUser = await this.prisma.user.findUnique({
         where: { normalisedEmail: invitation.recipientEmail },
-        select: { id: true },
+        select: { id: true, accountStatus: true },
       });
 
-      if (existingUser) {
+      // A pending account cannot sign in. The invitation link proves ownership of the
+      // inbox, so the invitee takes the account over with their own name and password.
+      if (existingUser && existingUser.accountStatus !== "pending") {
         throw new UnauthorizedException(
           "An account already exists for this email. Please sign in and accept the invitation while authenticated.",
         );
       }
+
+      pendingUserId = existingUser?.id ?? null;
 
       if (!input.name || !input.password) {
         throw new BadRequestException(
@@ -706,22 +711,41 @@ export class WorkspaceService {
         const offlineExpiresAt = this.computeOfflineExpiresAt(now, expiresAt);
 
         const result = await this.prisma.$transaction(async (tx) => {
-          const user = await tx.user.create({
-            data: {
-              name: input.name!,
-              normalisedEmail: invitation.recipientEmail,
-              emailVerifiedAt: now,
-              accountStatus: "active",
-              systemRole: "standard",
-            },
-          });
+          const account = {
+            name: input.name!,
+            emailVerifiedAt: now,
+            accountStatus: "active",
+          } as const;
 
-          await tx.userCredential.create({
-            data: {
-              userId: user.id,
-              passwordHash,
-              passwordUpdatedAt: now,
-            },
+          let user;
+          if (pendingUserId) {
+            const claimed = await tx.user.updateMany({
+              where: { id: pendingUserId, accountStatus: "pending" },
+              data: { ...account, revision: { increment: 1 } },
+            });
+            if (claimed.count !== 1) {
+              throw new ConflictException("This account changed. Please try again.");
+            }
+            await tx.authChallenge.updateMany({
+              where: { userId: pendingUserId, consumedAt: null },
+              data: { consumedAt: now },
+            });
+            user = await tx.user.findUniqueOrThrow({ where: { id: pendingUserId } });
+          } else {
+            user = await tx.user.create({
+              data: {
+                ...account,
+                normalisedEmail: invitation.recipientEmail,
+                systemRole: "standard",
+              },
+            });
+          }
+
+          const credential = { passwordHash, passwordUpdatedAt: now };
+          await tx.userCredential.upsert({
+            where: { userId: user.id },
+            create: { userId: user.id, ...credential },
+            update: credential,
           });
 
           const membership = await tx.workspaceMembership.create({
