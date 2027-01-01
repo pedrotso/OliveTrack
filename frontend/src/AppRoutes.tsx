@@ -12,6 +12,7 @@ import TodayPage from './features/work/pages/TodayPage'
 import MorePage from './features/more/pages/MorePage'
 import UiCatalogPage from './dev/UiCatalogPage'
 import LoginPage from './features/auth/LoginPage'
+import RegisterPage from './features/auth/RegisterPage'
 import VerifyEmailPage from './features/auth/VerifyEmailPage'
 import ResetPasswordPage from './features/auth/ResetPasswordPage'
 import AcceptInvitationPage from './features/auth/AcceptInvitationPage'
@@ -62,6 +63,7 @@ export default function AppRoutes({ sessionStatus, authEnabled = false }: { sess
       <Route element={<AppLayout />}>
         <Route index element={<HomePage sessionStatus={sessionStatus} authEnabled={authEnabled} />} />
         {authEnabled && <Route path="login" element={<LoginPage />} />}
+        {authEnabled && <Route path="register" element={<RegisterPage />} />}
         {authEnabled && <Route path="verify-email" element={<VerifyEmailPage />} />}
         {authEnabled && <Route path="reset-password" element={<ResetPasswordPage />} />}
         {authEnabled && <Route path="accept-invitation" element={<AcceptInvitationPage />} />}
