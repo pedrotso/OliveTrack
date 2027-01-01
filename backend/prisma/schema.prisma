@@ -185,7 +185,6 @@ model User {
   originSyncRecoveries         SyncOwnerReviewRecovery[]  @relation("sync_owner_review_recovery_origin_user_fk")
   reviewedSyncRecoveries       SyncOwnerReviewRecovery[]  @relation("sync_owner_review_recovery_reviewer_user_fk")
   securityEvents               SecurityEvent[]            @relation("security_event_actor_user_fk")
-  authActivationChallenges     AuthActivationChallenge[]  @relation("auth_activation_challenge_user_fk")
 
   @@unique([normalisedEmail], map: "app_user_normalised_email_key")
   @@map("app_user")
@@ -1163,20 +1162,6 @@ model SecurityEvent {
   @@map("security_event")
 }
 
-model AuthActivationChallenge {
-  id         String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId     String               @map("user_id") @db.Uuid
-  purpose    AuthChallengePurpose
-  tokenHash  String               @map("token_hash") @db.Text
-  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  expiresAt  DateTime             @map("expires_at") @db.Timestamptz(3)
-  consumedAt DateTime?            @map("consumed_at") @db.Timestamptz(3)
-  user       User                 @relation("auth_activation_challenge_user_fk", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "auth_activation_challenge_user_fk")
-
-  @@unique([tokenHash], map: "auth_activation_challenge_token_hash_key")
-  @@index([expiresAt], map: "auth_activation_challenge_expires_idx")
-  @@map("auth_activation_challenge")
-}
 
 model CampaignExecutionReservation {
   id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
