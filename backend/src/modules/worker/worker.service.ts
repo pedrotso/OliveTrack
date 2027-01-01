@@ -10,7 +10,7 @@ import {
   type P5WorkerCreate,
   type P5WorkerUpdate,
 } from "@app/shared";
-import type { Worker } from "@prisma/client";
+import type { Prisma, Worker } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { AuthenticatedSessionContext } from "../auth/auth.types";
 import { parseBody } from "../auth/auth.validation";
@@ -57,29 +57,37 @@ export class WorkerService {
     auth: AuthenticatedSessionContext,
     input: P5WorkerCreate,
   ) {
-    const access = await this.authorize(auth, workspaceId, "worker.create");
-    const worker = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.worker.create({
-        data: {
-          workspaceId,
-          createdByUserId: auth.user.id,
-          ...input,
-        },
-      });
-
-      if (access.workspaceRole === "manager") {
-        await tx.workerAvailability.create({
-          data: {
-            workspaceId,
-            membershipId: access.membershipId,
-            workerId: created.id,
-          },
-        });
-      }
-
-      return created;
-    });
+    const access = await this.authorizeCreate(auth, workspaceId);
+    const worker = await this.prisma.$transaction((tx) =>
+      this.createWithin(tx, access, auth.user.id, input),
+    );
     return this.toResponse(worker);
+  }
+
+  authorizeCreate(auth: AuthenticatedSessionContext, workspaceId: string) {
+    return this.authorize(auth, workspaceId, "worker.create");
+  }
+
+  /** Writes a worker inside the caller's transaction. The caller must call authorizeCreate first. */
+  async createWithin(
+    tx: Prisma.TransactionClient,
+    access: WorkspaceAccessContext,
+    userId: string,
+    input: P5WorkerCreate,
+    id?: string,
+  ) {
+    const { workspaceId } = access;
+    const created = await tx.worker.create({
+      data: { ...input, ...(id ? { id } : {}), workspaceId, createdByUserId: userId },
+    });
+
+    if (access.workspaceRole === "manager") {
+      await tx.workerAvailability.create({
+        data: { workspaceId, membershipId: access.membershipId, workerId: created.id },
+      });
+    }
+
+    return created;
   }
 
   async update(

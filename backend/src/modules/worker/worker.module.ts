@@ -9,5 +9,6 @@ import { WorkerService } from "./worker.service";
   imports: [PrismaModule, AuthModule, WorkspaceModule],
   controllers: [WorkerController],
   providers: [WorkerService],
+  exports: [WorkerService],
 })
 export class WorkerModule {}
