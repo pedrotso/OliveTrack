@@ -52,6 +52,7 @@ export default function LoginPage() {
           Sign in
         </Button>
       </form>
+      <Link to="/reset-password" className="mt-5 mr-5 inline-flex font-semibold text-lime-900 underline">Forgot password?</Link>
       <Link to="/" className="mt-5 inline-flex font-semibold text-lime-900 underline">Back to home</Link>
     </section>
   )

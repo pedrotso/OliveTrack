@@ -12,6 +12,9 @@ import TodayPage from './features/work/pages/TodayPage'
 import MorePage from './features/more/pages/MorePage'
 import UiCatalogPage from './dev/UiCatalogPage'
 import LoginPage from './features/auth/LoginPage'
+import VerifyEmailPage from './features/auth/VerifyEmailPage'
+import ResetPasswordPage from './features/auth/ResetPasswordPage'
+import AcceptInvitationPage from './features/auth/AcceptInvitationPage'
 import { useApiAuth } from './data/ApiAuthProvider'
 import { Button } from './components/ui/Button'
 
@@ -59,6 +62,9 @@ export default function AppRoutes({ sessionStatus, authEnabled = false }: { sess
       <Route element={<AppLayout />}>
         <Route index element={<HomePage sessionStatus={sessionStatus} authEnabled={authEnabled} />} />
         {authEnabled && <Route path="login" element={<LoginPage />} />}
+        {authEnabled && <Route path="verify-email" element={<VerifyEmailPage />} />}
+        {authEnabled && <Route path="reset-password" element={<ResetPasswordPage />} />}
+        {authEnabled && <Route path="accept-invitation" element={<AcceptInvitationPage />} />}
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       {/* The signed-in workspace has its own mobile shell; access messages keep the public header. */}
