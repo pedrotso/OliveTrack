@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
-import { HttpException, Inject, Injectable } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import {
   p5WorkerCreateSchema,
+  p5WorkerUpdateSchema,
   type SyncPushOperation,
   type SyncPushOperationOutcome,
   type SyncPushRequest,
@@ -46,7 +54,7 @@ export class SyncService {
     const outcomes: SyncPushOperationOutcome[] = [];
     // One at a time, so that every operation sees what its dependencies wrote.
     for (const operation of orderByDependencies(request.operations)) {
-      outcomes.push(await this.process(context, operation));
+      outcomes.push(await this.withAccepted(context, await this.process(context, operation)));
     }
     return {
       serverTime: new Date().toISOString(),
@@ -66,12 +74,15 @@ export class SyncService {
     if (!(await this.dependenciesAccepted(context.workspaceId, operation))) {
       return answer(operation, "rejected", "DEPENDENCY_NOT_ACCEPTED", "A dependency has not been accepted.");
     }
-    if (operation.entityType !== "worker" || operation.operationKind !== "create") {
+    if (operation.entityType !== "worker" || operation.operationKind === "delete") {
       return answer(operation, "rejected", "UNSUPPORTED_OPERATION", "This operation cannot be synchronised yet.");
     }
 
     try {
-      const apply = await this.prepareWorkerCreate(context, operation);
+      const apply =
+        operation.operationKind === "create"
+          ? await this.prepareWorkerCreate(context, operation)
+          : await this.prepareWorkerUpdate(context, operation);
       // The change and its outcome are committed together or not at all.
       const revision = await this.prisma.$transaction(async (tx) => {
         const result = await apply(tx);
@@ -89,7 +100,7 @@ export class SyncService {
   private async prepareWorkerCreate(context: Context, operation: SyncPushOperation): Promise<Apply> {
     const access = await this.workers.authorizeCreate(context.auth, context.workspaceId);
     const input = p5WorkerCreateSchema.safeParse(operation.payload);
-    if (!input.success || operation.baseRevision !== null) {
+    if (!input.success || operation.baseRevision !== null || hasUnknownFields(operation)) {
       throw new Rejection("rejected", "INVALID_PAYLOAD", "The worker data is not valid.");
     }
     return async (tx) => {
@@ -102,6 +113,55 @@ export class SyncService {
       );
       return worker.revision;
     };
+  }
+
+  private async prepareWorkerUpdate(context: Context, operation: SyncPushOperation): Promise<Apply> {
+    const access = await this.workers.authorizeUpdate(context.auth, context.workspaceId);
+    const input = p5WorkerUpdateSchema.safeParse({
+      ...operation.payload,
+      baseRevision:
+        operation.baseRevision ?? (await this.revisionFromDependency(context.workspaceId, operation)),
+    });
+    if (!input.success || hasUnknownFields(operation)) {
+      throw new Rejection("rejected", "INVALID_PAYLOAD", "The worker data is not valid.");
+    }
+    return async (tx) =>
+      (await this.workers.updateWithin(tx, access, operation.entityId, input.data)).revision;
+  }
+
+  /**
+   * An edit of a record that had not been accepted yet has no base revision on the device.
+   * It builds on the revision produced by the operation it depends on.
+   */
+  private async revisionFromDependency(workspaceId: string, operation: SyncPushOperation) {
+    const previous = await this.prisma.syncOperationOutcome.findMany({
+      where: {
+        workspaceId,
+        operationId: { in: operation.dependsOn },
+        entityId: operation.entityId,
+        outcomeStatus: "accepted",
+      },
+      select: { resultRevision: true },
+    });
+    const revisions = previous.flatMap((item) => item.resultRevision ?? []);
+    return revisions.length ? Math.max(...revisions) : null;
+  }
+
+  /** On a conflict, sends the accepted value so the device can compare it with its proposal. */
+  private async withAccepted(
+    context: Context,
+    outcome: SyncPushOperationOutcome,
+  ): Promise<SyncPushOperationOutcome> {
+    if (outcome.outcomeStatus !== "conflict" || outcome.entityType !== "worker") return outcome;
+    // Only for someone who may currently consult this worker.
+    const snapshot = await this.workers
+      .get(context.workspaceId, outcome.entityId, context.auth)
+      .catch((error: unknown) => {
+        if (error instanceof HttpException) return null;
+        throw error;
+      });
+    if (!snapshot) return outcome;
+    return { ...outcome, resultRevision: snapshot.revision, acceptedSnapshot: snapshot };
   }
 
   private async handleFailure(
@@ -192,6 +252,15 @@ export class SyncService {
 
 function toRejection(error: unknown): Rejection | null {
   if (error instanceof Rejection) return error;
+  if (error instanceof ConflictException) {
+    return new Rejection("conflict", "REVISION_CONFLICT", error.message);
+  }
+  if (error instanceof NotFoundException) {
+    return new Rejection("rejected", "NOT_FOUND", error.message);
+  }
+  if (error instanceof BadRequestException) {
+    return new Rejection("rejected", "INVALID_PAYLOAD", "The data is not valid.");
+  }
   if (error instanceof HttpException && error.getStatus() === 403) {
     return new Rejection("rejected", "FORBIDDEN", error.message);
   }
@@ -199,6 +268,11 @@ function toRejection(error: unknown): Rejection | null {
     return new Rejection("conflict", "ENTITY_ALREADY_EXISTS", "A record with this id already exists.");
   }
   return null;
+}
+
+/** Refuses misspelled fields: dropping them would report an edit as saved when it was not. */
+function hasUnknownFields(operation: SyncPushOperation): boolean {
+  return Object.keys(operation.payload ?? {}).some((key) => !(key in p5WorkerCreateSchema.shape));
 }
 
 function answer(

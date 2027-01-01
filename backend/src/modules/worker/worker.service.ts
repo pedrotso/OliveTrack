@@ -96,8 +96,32 @@ export class WorkerService {
     auth: AuthenticatedSessionContext,
     input: P5WorkerUpdate,
   ) {
-    const access = await this.authorize(auth, workspaceId, "worker.update");
-    const worker = await this.findAccessibleWorker(workspaceId, workerId, access);
+    const access = await this.authorizeUpdate(auth, workspaceId);
+    const updated = await this.prisma.$transaction((tx) =>
+      this.updateWithin(tx, access, workerId, input),
+    );
+    return this.toResponse(updated);
+  }
+
+  authorizeUpdate(auth: AuthenticatedSessionContext, workspaceId: string) {
+    return this.authorize(auth, workspaceId, "worker.update");
+  }
+
+  /** The worker as the caller may see it, or null. */
+  async findSnapshot(access: WorkspaceAccessContext, workerId: string) {
+    const worker = await this.findAccessibleWorker(access.workspaceId, workerId, access);
+    return worker ? this.toResponse(worker) : null;
+  }
+
+  /** Updates a worker inside the caller's transaction. The caller must call authorizeUpdate first. */
+  async updateWithin(
+    tx: Prisma.TransactionClient,
+    access: WorkspaceAccessContext,
+    workerId: string,
+    input: P5WorkerUpdate,
+  ) {
+    const { workspaceId } = access;
+    const worker = await this.findAccessibleWorker(workspaceId, workerId, access, tx);
     if (!worker) {
       throw new NotFoundException("Worker not found.");
     }
@@ -120,7 +144,8 @@ export class WorkerService {
       ...changes,
     });
 
-    const changed = await this.prisma.worker.updateMany({
+    // The revision in the condition makes a concurrent edit fail instead of being overwritten.
+    const changed = await tx.worker.updateMany({
       where: { workspaceId, id: workerId, revision: baseRevision },
       data: { ...checked, revision: { increment: 1 } },
     });
@@ -128,11 +153,11 @@ export class WorkerService {
       throw new ConflictException("Worker revision is out of date.");
     }
 
-    const updated = await this.findAccessibleWorker(workspaceId, workerId, access);
+    const updated = await this.findAccessibleWorker(workspaceId, workerId, access, tx);
     if (!updated) {
       throw new NotFoundException("Worker not found.");
     }
-    return this.toResponse(updated);
+    return updated;
   }
 
   async archive(
@@ -202,13 +227,14 @@ export class WorkerService {
     workspaceId: string,
     workerId: string,
     access: WorkspaceAccessContext,
+    db: Prisma.TransactionClient = this.prisma,
   ) {
     if (access.workspaceRole === "owner") {
-      return this.prisma.worker.findUnique({
+      return db.worker.findUnique({
         where: { workspaceId_id: { workspaceId, id: workerId } },
       });
     }
-    return this.prisma.worker.findFirst({
+    return db.worker.findFirst({
       where: {
         workspaceId,
         id: workerId,

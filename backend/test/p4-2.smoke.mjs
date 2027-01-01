@@ -76,6 +76,32 @@ const raced = await Promise.all([push(twin), push(twin)]);
 assert.deepEqual(raced.map(([item]) => item.outcomeStatus), ["accepted", "accepted"], JSON.stringify(raced));
 step("two simultaneous retries apply once");
 
+const edit = (entityId, baseRevision, payload, extra = {}) =>
+  operation({ entityId, operationKind: "update", baseRevision, payload, ...extra });
+
+const target = operation();
+await push(target);
+const [changed] = await push(edit(target.entityId, 1, { notes: "first edit" }));
+assert.equal(changed.resultRevision, 2, JSON.stringify(changed));
+step("updates a worker");
+
+const stale = edit(target.entityId, 1, { notes: "second edit" });
+const [conflict] = await push(stale);
+assert.equal(conflict.errorCode, "REVISION_CONFLICT", JSON.stringify(conflict));
+assert.equal(conflict.acceptedSnapshot.notes, "first edit");
+assert.equal((await push(stale))[0].acceptedSnapshot.notes, "first edit");
+step("a stale edit is a conflict and does not overwrite");
+
+const offline = operation();
+const followUp = edit(offline.entityId, null, { notes: "edited before sync" }, { dependsOn: [offline.operationId] });
+const chain = await push(offline, followUp);
+assert.deepEqual(chain.map((item) => item.resultRevision), [1, 2], JSON.stringify(chain));
+step("edits a record created offline");
+
+const [misspelled] = await push(edit(target.entityId, 2, { phone: "900000000" }));
+assert.equal(misspelled.errorCode, "INVALID_PAYLOAD", JSON.stringify(misspelled));
+step("unknown fields are rejected");
+
 const [invalid] = await push(operation({ payload: { ...worker, fullName: "" } }));
 assert.equal(invalid.errorCode, "INVALID_PAYLOAD", JSON.stringify(invalid));
 step("invalid data is rejected");
