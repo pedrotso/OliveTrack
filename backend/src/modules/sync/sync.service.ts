@@ -9,7 +9,10 @@ import {
 } from "@nestjs/common";
 import {
   p5WorkerCreateSchema,
-  p5WorkerUpdateSchema,
+  p5CampaignStartSchema,
+  p5DateSchema,
+  p5IdSchema,
+  p5WorkPlanSaveSchema,
   type SyncPushOperation,
   type SyncPushOperationOutcome,
   type SyncPushRequest,
@@ -17,6 +20,8 @@ import {
 import { Prisma, type SyncOperationOutcome } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { AuthenticatedSessionContext } from "../auth/auth.types";
+import { CampaignService } from "../campaign/campaign.service";
+import { PlanningService } from "../planning/planning.service";
 import { WorkerService } from "../worker/worker.service";
 
 const RETENTION_DAYS = 90;
@@ -50,6 +55,8 @@ export class SyncService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(WorkerService) private readonly workers: WorkerService,
+    @Inject(CampaignService) private readonly campaigns: CampaignService,
+    @Inject(PlanningService) private readonly plans: PlanningService,
   ) {}
 
   async push(workspaceId: string, auth: AuthenticatedSessionContext, request: SyncPushRequest) {
@@ -135,15 +142,15 @@ export class SyncService {
         new Rejection("rejected", "UNSUPPORTED_OPERATION", "This operation cannot be applied yet."),
       );
     }
-    return operation.operationKind === "create"
-      ? this.prepareWorkerCreate(context, operation)
-      : this.prepareWorkerUpdate(context, operation);
+    if (operation.entityType === "harvest_campaign") return this.prepareCampaignStart(context, operation);
+    if (operation.entityType === "work_plan") return this.prepareWorkPlan(context, operation);
+    return this.prepareWorkerCreate(context, operation);
   }
 
   private async prepareWorkerCreate(context: Context, operation: SyncPushOperation): Promise<Apply> {
     const access = await this.workers.authorizeCreate(context.auth, context.workspaceId);
     const input = p5WorkerCreateSchema.safeParse(operation.payload);
-    if (!input.success || operation.baseRevision !== null || hasUnknownFields(operation)) {
+    if (!input.success || operation.baseRevision !== null || hasUnknownFields(operation, Object.keys(p5WorkerCreateSchema.shape))) {
       throw new Rejection("rejected", "INVALID_PAYLOAD", "The worker data is not valid.");
     }
     return async (tx) => {
@@ -158,18 +165,48 @@ export class SyncService {
     };
   }
 
-  private async prepareWorkerUpdate(context: Context, operation: SyncPushOperation): Promise<Apply> {
-    const access = await this.workers.authorizeUpdate(context.auth, context.workspaceId);
-    const input = p5WorkerUpdateSchema.safeParse({
+  private async prepareCampaignStart(context: Context, operation: SyncPushOperation): Promise<Apply> {
+    const input = p5CampaignStartSchema.safeParse({
       ...operation.payload,
-      baseRevision:
-        operation.baseRevision ?? (await this.revisionFromDependency(context.workspaceId, operation)),
+      baseRevision: operation.baseRevision,
     });
-    if (!input.success || hasUnknownFields(operation)) {
-      throw new Rejection("rejected", "INVALID_PAYLOAD", "The worker data is not valid.");
+    if (!input.success || hasUnknownFields(operation, ["actualStartDate"])) {
+      throw new Rejection("rejected", "INVALID_PAYLOAD", "The campaign start is not valid.");
     }
-    return async (tx) =>
-      (await this.workers.updateWithin(tx, access, operation.entityId, input.data)).revision;
+    return this.campaigns.prepareStart(context.workspaceId, operation.entityId, context.auth, input.data);
+  }
+
+  private async prepareWorkPlan(context: Context, operation: SyncPushOperation): Promise<Apply> {
+    const { campaignId, workDate, assignments } = operation.payload as Record<string, unknown>;
+    const creating = operation.operationKind === "create";
+    const baseRevision = creating
+      ? null
+      : (operation.baseRevision ?? (await this.revisionFromDependency(context.workspaceId, operation)));
+    const input = p5WorkPlanSaveSchema.safeParse({ baseRevision, assignments });
+    const campaign = p5IdSchema.safeParse(campaignId);
+    const date = p5DateSchema.safeParse(workDate);
+    if (
+      !input.success ||
+      !campaign.success ||
+      !date.success ||
+      (!creating && baseRevision === null) ||
+      hasUnknownFields(operation, ["campaignId", "workDate", "assignments"])
+    ) {
+      throw new Rejection("rejected", "INVALID_PAYLOAD", "The plan is not valid.");
+    }
+
+    const { write, existingId } = await this.plans.prepareSave(
+      context.workspaceId,
+      campaign.data,
+      date.data,
+      { ...context.auth },
+      input.data,
+      operation.entityId,
+    );
+    if (existingId && existingId !== operation.entityId) {
+      throw new Rejection("conflict", "REVISION_CONFLICT", "A plan already exists for this campaign and date.");
+    }
+    return async (tx) => (await write(tx)).revision;
   }
 
   /**
@@ -195,14 +232,19 @@ export class SyncService {
     context: Pick<Context, "workspaceId" | "auth">,
     outcome: SyncPushOperationOutcome,
   ): Promise<SyncPushOperationOutcome> {
-    if (outcome.outcomeStatus !== "conflict" || outcome.entityType !== "worker") return outcome;
-    // Only for someone who may currently consult this worker.
-    const snapshot = await this.workers
-      .get(context.workspaceId, outcome.entityId, context.auth)
-      .catch((error: unknown) => {
-        if (error instanceof HttpException) return null;
-        throw error;
-      });
+    if (outcome.outcomeStatus !== "conflict") return outcome;
+    const { workspaceId, auth } = context;
+    const read =
+      outcome.entityType === "worker"
+        ? this.workers.get(workspaceId, outcome.entityId, auth)
+        : outcome.entityType === "harvest_campaign"
+          ? this.campaigns.get(workspaceId, outcome.entityId, auth)
+          : this.plans.get(workspaceId, outcome.entityId, auth);
+    // Only for someone who may currently consult the record.
+    const snapshot = await read.catch((error: unknown) => {
+      if (error instanceof HttpException) return null;
+      throw error;
+    });
     if (!snapshot) return outcome;
     return { ...outcome, resultRevision: snapshot.revision, acceptedSnapshot: snapshot };
   }
@@ -295,6 +337,10 @@ export class SyncService {
 
 export function toRejection(error: unknown): Rejection | null {
   if (error instanceof Rejection) return error;
+  // Raised by the database when another running campaign holds the area (BR-008).
+  if (error instanceof Error && /23P01|is already reserved/.test(error.message)) {
+    return new Rejection("conflict", "AREA_IN_USE", "Another campaign in progress already uses this area.");
+  }
   if (error instanceof ConflictException) {
     return new Rejection("conflict", "REVISION_CONFLICT", error.message);
   }
@@ -314,12 +360,15 @@ export function toRejection(error: unknown): Rejection | null {
 }
 
 /** Refuses misspelled fields: dropping them would report an edit as saved when it was not. */
-function isSupported(operation: SyncPushOperation) {
-  return operation.entityType === "worker" && operation.operationKind !== "delete";
+/** Only what works offline (AOC-01). Editing workers, properties or campaigns needs a connection. */
+function isSupported({ entityType, operationKind }: SyncPushOperation) {
+  if (entityType === "worker") return operationKind === "create";
+  if (entityType === "harvest_campaign") return operationKind === "update";
+  return entityType === "work_plan" && operationKind !== "delete";
 }
 
-function hasUnknownFields(operation: SyncPushOperation): boolean {
-  return Object.keys(operation.payload ?? {}).some((key) => !(key in p5WorkerCreateSchema.shape));
+function hasUnknownFields(operation: SyncPushOperation, known: string[]): boolean {
+  return Object.keys(operation.payload ?? {}).some((key) => !known.includes(key));
 }
 
 function answer(

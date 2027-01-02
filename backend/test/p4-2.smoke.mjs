@@ -76,32 +76,6 @@ const raced = await Promise.all([push(twin), push(twin)]);
 assert.deepEqual(raced.map(([item]) => item.outcomeStatus), ["accepted", "accepted"], JSON.stringify(raced));
 step("two simultaneous retries apply once");
 
-const edit = (entityId, baseRevision, payload, extra = {}) =>
-  operation({ entityId, operationKind: "update", baseRevision, payload, ...extra });
-
-const target = operation();
-await push(target);
-const [changed] = await push(edit(target.entityId, 1, { notes: "first edit" }));
-assert.equal(changed.resultRevision, 2, JSON.stringify(changed));
-step("updates a worker");
-
-const stale = edit(target.entityId, 1, { notes: "second edit" });
-const [conflict] = await push(stale);
-assert.equal(conflict.errorCode, "REVISION_CONFLICT", JSON.stringify(conflict));
-assert.equal(conflict.acceptedSnapshot.notes, "first edit");
-assert.equal((await push(stale))[0].acceptedSnapshot.notes, "first edit");
-step("a stale edit is a conflict and does not overwrite");
-
-const offline = operation();
-const followUp = edit(offline.entityId, null, { notes: "edited before sync" }, { dependsOn: [offline.operationId] });
-const chain = await push(offline, followUp);
-assert.deepEqual(chain.map((item) => item.resultRevision), [1, 2], JSON.stringify(chain));
-step("edits a record created offline");
-
-const [misspelled] = await push(edit(target.entityId, 2, { phone: "900000000" }));
-assert.equal(misspelled.errorCode, "INVALID_PAYLOAD", JSON.stringify(misspelled));
-step("unknown fields are rejected");
-
 const [invalid] = await push(operation({ payload: { ...worker, fullName: "" } }));
 assert.equal(invalid.errorCode, "INVALID_PAYLOAD", JSON.stringify(invalid));
 step("invalid data is rejected");
@@ -117,17 +91,17 @@ const pull = async (sinceCursor, limit = 500) => {
   return response.json();
 };
 
+const target = first;
 const all = await pull("0");
-const seen = all.changes.find((change) => change.entityId === target.entityId);
-assert.equal(seen.snapshot.notes, "first edit");
+assert.ok(all.changes.some((change) => change.entityId === target.entityId), JSON.stringify(all));
 step("pull returns accepted workers");
 
 assert.deepEqual((await pull(all.nextCursor)).changes, []);
 step("nothing new after the cursor");
 
-await push(edit(target.entityId, 2, { notes: "third edit" }));
-const next = await pull(all.nextCursor);
-assert.deepEqual(next.changes.map((change) => change.snapshot.notes), ["third edit"]);
+const later = operation();
+await push(later);
+assert.deepEqual((await pull(all.nextCursor)).changes.map((change) => change.entityId), [later.entityId]);
 step("only later changes are returned");
 
 let cursor = "0";
@@ -138,7 +112,7 @@ for (;;) {
   if (page.nextCursor === cursor) break;
   cursor = page.nextCursor;
 }
-assert.equal(ids.size, all.changes.length);
+assert.equal(ids.size, (await pull("0")).changes.length);
 step("paging loses nothing");
 
 assert.equal((await pull("999999999")).requiresFullRefresh, true);
@@ -163,6 +137,71 @@ const old = await post(url, { ...envelope, clientVersion: "2026.1.1", operations
 assert.equal(old.status, 400);
 assert.equal(old.body.code, "UNSUPPORTED_CLIENT_VERSION", JSON.stringify(old.body));
 step("an unsupported app version is refused");
+
+// Campaign start and daily planning. The campaign itself is created online.
+{
+  const workspace = verified.body.memberships[0].workspaceId;
+  const base = url.replace("/sync/push", "");
+  const auth = { "content-type": "application/json", authorization: `Bearer ${token}` };
+  const call = async (method, path, body) => {
+    const response = await fetch(BASE + path, { method, headers: auth, body: body && JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  const property = await call("POST", `${base}/properties`, { name: "North", textualLocation: "Coimbra" });
+  assert.equal(property.status, 201, JSON.stringify(property.body));
+  const campaign = await call("POST", `${base}/campaigns`, {
+    name: "2027", plannedStartDate: "2027-01-10",
+    coverage: [{ propertyId: property.body.id, parcelId: null }],
+  });
+  assert.equal(campaign.status, 201, JSON.stringify(campaign.body));
+
+  const start = (baseRevision) => operation({
+    entityType: "harvest_campaign", entityId: campaign.body.id, operationKind: "update",
+    baseRevision, payload: { actualStartDate: "2027-01-10" },
+  });
+  const [started] = await push(start(1));
+  assert.equal(started.resultRevision, 2, JSON.stringify(started));
+  step("starts a campaign");
+
+  const [twice] = await push(start(1));
+  assert.equal(twice.outcomeStatus, "conflict", JSON.stringify(twice));
+  assert.equal(twice.acceptedSnapshot.lifecycleStatus, "in_progress");
+  step("a stale start is a conflict and shows the accepted campaign");
+
+  const other = await call("POST", `${base}/campaigns`, {
+    name: "Overlap", plannedStartDate: "2027-01-10",
+    coverage: [{ propertyId: property.body.id, parcelId: null }],
+  });
+  const overlap = { ...start(1), entityId: other.body.id };
+  const [blocked] = await push(overlap);
+  assert.equal(blocked.errorCode, "AREA_IN_USE", JSON.stringify(blocked));
+  step("a second campaign cannot start on the same area");
+
+  const assignments = [{
+    workerId: target.entityId, propertyId: property.body.id, parcelId: null, periods: [], breaks: [],
+  }];
+  const planned = operation({
+    entityType: "work_plan",
+    payload: { campaignId: campaign.body.id, workDate: "2027-01-11", assignments },
+  });
+  const [saved] = await push(planned);
+  assert.equal(saved.resultRevision, 1, JSON.stringify(saved));
+  assert.equal((await call("GET", `${base}/plans/${planned.entityId}`)).status, 200);
+  step("saves a daily plan under the id chosen by the device");
+
+  const change = (baseRevision) => ({ ...planned, operationId: randomUUID(), operationKind: "update", baseRevision });
+  assert.equal((await push(change(1)))[0].resultRevision, 2);
+  assert.equal((await push(change(1)))[0].outcomeStatus, "conflict");
+  step("a stale plan change is a conflict");
+
+  const types = new Set((await pull("0")).changes.map((item) => item.entityType));
+  assert.deepEqual([...types].sort(), ["harvest_campaign", "work_plan", "worker"]);
+  step("pull returns campaigns and plans");
+
+  const [edit] = await push(operation({ entityId: target.entityId, operationKind: "update", baseRevision: 1 }));
+  assert.equal(edit.errorCode, "UNSUPPORTED_OPERATION", JSON.stringify(edit));
+  step("editing a worker offline is refused");
+}
 
 // A manager is invited, does work offline, is revoked, and hands the work over.
 const workspaceId = verified.body.memberships[0].workspaceId;

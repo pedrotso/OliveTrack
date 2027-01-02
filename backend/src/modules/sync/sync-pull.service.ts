@@ -3,8 +3,12 @@ import type { SyncChangeFeedEntry, SyncPullQuery, SyncPullResponse } from "@app/
 import type { SyncChangeFeed } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { AuthenticatedSessionContext } from "../auth/auth.types";
+import { CampaignService } from "../campaign/campaign.service";
+import { PlanningService } from "../planning/planning.service";
 import { WorkerService } from "../worker/worker.service";
 import { WorkspaceService } from "../workspace/workspace.service";
+
+const SYNCED_TYPES = ["worker", "harvest_campaign", "work_plan"] as const;
 
 @Injectable()
 export class SyncPullService {
@@ -12,6 +16,8 @@ export class SyncPullService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(WorkspaceService) private readonly workspaces: WorkspaceService,
     @Inject(WorkerService) private readonly workers: WorkerService,
+    @Inject(CampaignService) private readonly campaigns: CampaignService,
+    @Inject(PlanningService) private readonly plans: PlanningService,
   ) {}
 
   /**
@@ -61,33 +67,29 @@ export class SyncPullService {
     workspaceId: string,
     markers: SyncChangeFeed[],
   ): Promise<SyncChangeFeedEntry[]> {
-    // Only the last marker of each record matters. Only workers are sent for now.
-    const latest = new Map(
-      markers.filter((m) => m.entityType === "worker").map((m) => [m.entityId, m]),
-    );
-    if (latest.size === 0) return [];
+    // Only the last marker of each record matters.
+    const latest = new Map(markers.map((m) => [`${m.entityType}:${m.entityId}`, m]));
+    const types = new Set([...latest.values()].map((m) => m.entityType));
+    const snapshots = new Map<string, Record<string, unknown> & { revision: number }>();
 
-    const access = await this.workers
-      .authorizeConsult(auth, workspaceId)
-      .catch((error: unknown) => {
-        if (error instanceof ForbiddenException) return null;
-        throw error;
-      });
-    if (!access) return [];
+    for (const type of SYNCED_TYPES) {
+      if (!types.has(type)) continue;
+      for (const record of await this.visibleRecords(type, workspaceId, auth)) {
+        snapshots.set(`${type}:${record.id}`, record);
+      }
+    }
 
-    const visible = await this.workers.findSnapshots(access, [...latest.keys()]);
-    const snapshots = new Map(visible.map((worker) => [worker.id, worker]));
-
-    return [...latest.values()]
-      .sort((a, b) => (a.cursorSeq < b.cursorSeq ? -1 : 1))
-      .flatMap((marker) => {
-        const snapshot = snapshots.get(marker.entityId) ?? null;
-        // A deletion carries no data, only the id. An upsert is sent only if the caller may see it.
-        if (marker.changeKind === "upsert" && !snapshot) return [];
+    return [...latest.entries()]
+      .sort(([, a], [, b]) => (a.cursorSeq < b.cursorSeq ? -1 : 1))
+      .flatMap(([key, marker]) => {
+        const entityType = SYNCED_TYPES.find((type) => type === marker.entityType);
+        const snapshot = snapshots.get(key) ?? null;
+        // A deletion carries only the id. An upsert is sent only if the caller may see the record.
+        if (!entityType || (marker.changeKind === "upsert" && !snapshot)) return [];
         return [
           {
             cursorSeq: marker.cursorSeq.toString(),
-            entityType: "worker" as const,
+            entityType,
             entityId: marker.entityId,
             changeKind: marker.changeKind,
             entityRevision: snapshot?.revision ?? marker.entityRevision,
@@ -97,6 +99,22 @@ export class SyncPullService {
           },
         ];
       });
+  }
+
+  /** Uses each module's own list, so that a pull never shows more than the normal screens. */
+  private async visibleRecords(
+    type: (typeof SYNCED_TYPES)[number],
+    workspaceId: string,
+    auth: AuthenticatedSessionContext,
+  ) {
+    try {
+      if (type === "worker") return await this.workers.list(workspaceId, auth);
+      if (type === "harvest_campaign") return await this.campaigns.list(workspaceId, auth);
+      return await this.plans.list(workspaceId, auth, {});
+    } catch (error) {
+      if (error instanceof ForbiddenException) return [];
+      throw error;
+    }
   }
 
   /** Durable record of how far this device has got. It never moves backwards. */

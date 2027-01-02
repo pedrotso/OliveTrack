@@ -9,5 +9,6 @@ import { PlanningService } from "./planning.service";
   imports: [PrismaModule, AuthModule, WorkspaceModule],
   controllers: [PlanningController],
   providers: [PlanningService],
+  exports: [PlanningService],
 })
 export class PlanningModule {}

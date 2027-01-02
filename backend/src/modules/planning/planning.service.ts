@@ -107,6 +107,31 @@ export class PlanningService {
     auth: AuthenticatedSessionContext,
     input: P5WorkPlanSave,
   ): Promise<P5WorkPlan> {
+    const { write, scope } = await this.prepareSave(workspaceId, campaignId, workDate, auth, input);
+    let saved: PlanWithAssignments;
+    try {
+      saved = await this.prisma.$transaction(write);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw new ConflictException("A plan already exists for this campaign and date.");
+      }
+      throw error;
+    }
+    return this.toResponse(saved, scope);
+  }
+
+  /** Validates a save and returns the write. `newId` is the identity chosen by an offline device. */
+  async prepareSave(
+    workspaceId: string,
+    campaignId: string,
+    workDate: string,
+    auth: AuthenticatedSessionContext,
+    input: P5WorkPlanSave,
+    newId?: string,
+  ) {
     const campaign = await this.prisma.harvestCampaign.findFirst({
       where: { workspaceId, id: campaignId, archivedAt: null },
       include: {
@@ -164,9 +189,7 @@ export class PlanningService {
       input.assignments,
     );
 
-    let saved: PlanWithAssignments;
-    try {
-      saved = await this.prisma.$transaction(async (tx) => {
+    const write = async (tx: Prisma.TransactionClient): Promise<PlanWithAssignments> => {
         const currentCampaign = await tx.harvestCampaign.findFirst({
           where: { workspaceId, id: campaignId, archivedAt: null },
           select: { lifecycleStatus: true },
@@ -179,6 +202,7 @@ export class PlanningService {
         if (!existing) {
           const created = await tx.workPlan.create({
             data: {
+              ...(newId ? { id: newId } : {}),
               workspaceId,
               createdByUserId: auth.user.id,
               campaignId,
@@ -218,17 +242,8 @@ export class PlanningService {
         });
         if (!result) throw new NotFoundException("Work plan not found.");
         return result;
-      });
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
-        throw new ConflictException("A plan already exists for this campaign and date.");
-      }
-      throw error;
-    }
-    return this.toResponse(saved, scope);
+    };
+    return { write, scope, existingId: existing?.id ?? null };
   }
 
   private async authorizeProperties(
