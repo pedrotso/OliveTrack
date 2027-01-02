@@ -23,7 +23,7 @@ const RETENTION_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A final business rejection: it is stored, so a retry gets the same answer. */
-class Rejection extends Error {
+export class Rejection extends Error {
   constructor(
     readonly status: "rejected" | "conflict",
     readonly code: string,
@@ -34,12 +34,15 @@ class Rejection extends Error {
 }
 
 /** Applies one operation inside the transaction and returns the new revision. */
-type Apply = (tx: Prisma.TransactionClient) => Promise<number>;
+export type Apply = (tx: Prisma.TransactionClient) => Promise<number>;
 
-interface Context {
+export interface Context {
   workspaceId: string;
+  /** Whose permissions apply the change. */
   auth: AuthenticatedSessionContext;
-  request: SyncPushRequest;
+  /** Who proposed it. Differs from `auth` only when an owner accepts a recovered proposal. */
+  originUserId: string;
+  request: Pick<SyncPushRequest, "clientVersion" | "payloadVersion">;
 }
 
 @Injectable()
@@ -50,7 +53,7 @@ export class SyncService {
   ) {}
 
   async push(workspaceId: string, auth: AuthenticatedSessionContext, request: SyncPushRequest) {
-    const context: Context = { workspaceId, auth, request };
+    const context: Context = { workspaceId, auth, originUserId: auth.user.id, request };
     const outcomes: SyncPushOperationOutcome[] = [];
     // One at a time, so that every operation sees what its dependencies wrote.
     for (const operation of orderByDependencies(request.operations)) {
@@ -94,19 +97,23 @@ export class SyncService {
     const replay = await this.findReplay(context, operation);
     if (replay) return replay;
 
-    // The next three answers are NOT stored: the same operation may succeed when sent again.
+    // The next answers are NOT stored: the same operation may succeed when sent again.
+    const inReview = await this.prisma.syncOwnerReviewRecovery.findFirst({
+      where: { workspaceId: context.workspaceId, operationId: operation.operationId, reviewStatus: "pending" },
+      select: { id: true },
+    });
+    if (inReview) {
+      return answer(operation, "rejected", "PENDING_OWNER_REVIEW", "This operation is waiting for the owner.");
+    }
     if (!(await this.dependenciesAccepted(context.workspaceId, operation))) {
       return answer(operation, "rejected", "DEPENDENCY_NOT_ACCEPTED", "A dependency has not been accepted.");
     }
-    if (operation.entityType !== "worker" || operation.operationKind === "delete") {
+    if (!isSupported(operation)) {
       return answer(operation, "rejected", "UNSUPPORTED_OPERATION", "This operation cannot be synchronised yet.");
     }
 
     try {
-      const apply =
-        operation.operationKind === "create"
-          ? await this.prepareWorkerCreate(context, operation)
-          : await this.prepareWorkerUpdate(context, operation);
+      const apply = await this.prepare(context, operation);
       // The change and its outcome are committed together or not at all.
       const revision = await this.prisma.$transaction(async (tx) => {
         const result = await apply(tx);
@@ -121,6 +128,18 @@ export class SyncService {
     }
   }
 
+  /** Checks permissions and payload, and returns the write to run inside a transaction. */
+  prepare(context: Context, operation: SyncPushOperation): Promise<Apply> {
+    if (!isSupported(operation)) {
+      return Promise.reject(
+        new Rejection("rejected", "UNSUPPORTED_OPERATION", "This operation cannot be applied yet."),
+      );
+    }
+    return operation.operationKind === "create"
+      ? this.prepareWorkerCreate(context, operation)
+      : this.prepareWorkerUpdate(context, operation);
+  }
+
   private async prepareWorkerCreate(context: Context, operation: SyncPushOperation): Promise<Apply> {
     const access = await this.workers.authorizeCreate(context.auth, context.workspaceId);
     const input = p5WorkerCreateSchema.safeParse(operation.payload);
@@ -131,7 +150,7 @@ export class SyncService {
       const worker = await this.workers.createWithin(
         tx,
         access,
-        context.auth.user.id,
+        context.originUserId,
         input.data,
         operation.entityId,
       );
@@ -229,7 +248,7 @@ export class SyncService {
     if (!stored) return null;
 
     const sameRequest =
-      stored.originUserId === context.auth.user.id &&
+      stored.originUserId === context.originUserId &&
       stored.requestFingerprint === fingerprint(operation);
     if (!sameRequest) {
       return answer(operation, "rejected", "OPERATION_ID_REUSED", "This operation id was used for something else.");
@@ -237,7 +256,7 @@ export class SyncService {
     return answer(operation, stored.outcomeStatus, stored.errorCode, null, stored.resultRevision);
   }
 
-  private async dependenciesAccepted(workspaceId: string, operation: SyncPushOperation) {
+  async dependenciesAccepted(workspaceId: string, operation: SyncPushOperation) {
     const ids = [...new Set(operation.dependsOn)];
     if (ids.length === 0) return true;
     const accepted = await this.prisma.syncOperationOutcome.count({
@@ -246,7 +265,7 @@ export class SyncService {
     return accepted === ids.length;
   }
 
-  private outcomeRow(
+  outcomeRow(
     context: Context,
     operation: SyncPushOperation,
     outcomeStatus: "accepted" | "rejected" | "conflict",
@@ -257,7 +276,7 @@ export class SyncService {
     return {
       workspaceId: context.workspaceId,
       operationId: operation.operationId,
-      originUserId: context.auth.user.id,
+      originUserId: context.originUserId,
       entityType: operation.entityType,
       entityId: operation.entityId,
       operationKind: operation.operationKind,
@@ -274,7 +293,7 @@ export class SyncService {
   }
 }
 
-function toRejection(error: unknown): Rejection | null {
+export function toRejection(error: unknown): Rejection | null {
   if (error instanceof Rejection) return error;
   if (error instanceof ConflictException) {
     return new Rejection("conflict", "REVISION_CONFLICT", error.message);
@@ -295,6 +314,10 @@ function toRejection(error: unknown): Rejection | null {
 }
 
 /** Refuses misspelled fields: dropping them would report an edit as saved when it was not. */
+function isSupported(operation: SyncPushOperation) {
+  return operation.entityType === "worker" && operation.operationKind !== "delete";
+}
+
 function hasUnknownFields(operation: SyncPushOperation): boolean {
   return Object.keys(operation.payload ?? {}).some((key) => !(key in p5WorkerCreateSchema.shape));
 }

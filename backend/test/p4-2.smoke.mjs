@@ -163,3 +163,56 @@ const old = await post(url, { ...envelope, clientVersion: "2026.1.1", operations
 assert.equal(old.status, 400);
 assert.equal(old.body.code, "UNSUPPORTED_CLIENT_VERSION", JSON.stringify(old.body));
 step("an unsupported app version is refused");
+
+// A manager is invited, does work offline, is revoked, and hands the work over.
+const workspaceId = verified.body.memberships[0].workspaceId;
+const root = url.replace("/sync/push", "");
+const { PrismaClient } = await import("@prisma/client");
+const db = new PrismaClient();
+const property = await db.property.create({ data: { workspaceId, name: "P", textualLocation: "x" } });
+const managerEmail = `m-${email}`;
+const invitation = await post(`${root}/invitations`, {
+  recipientEmail: managerEmail, initialGrants: { propertyGrants: [{ propertyId: property.id }] },
+}, token);
+const joined = await post("/workspace/invitations/accept", { token: invitation.body.devToken, name: "M", password });
+assert.ok(joined.body.sessionToken, JSON.stringify(joined.body));
+const envelopeFor = (...operations) => ({ clientVersion: "2026.12.1", payloadVersion: "2026-12-v1", deviceId: "m", operations });
+const proposal = operation();
+const unwanted = operation();
+
+const early = await post(`${root}/sync/recovery`, envelopeFor(proposal), joined.body.sessionToken);
+assert.equal(early.status, 403);
+step("an active manager cannot use recovery");
+
+const revoked = await post(`${root}/memberships/${joined.body.membershipId}/revoke`, {}, token);
+assert.ok(revoked.status < 300, JSON.stringify(revoked.body));
+const again = await post("/auth/login", { email: managerEmail, password });
+assert.equal(again.status, 200, JSON.stringify(again.body));
+const managerToken = again.body.sessionToken;
+
+assert.equal((await post(url, envelopeFor(proposal), managerToken)).status, 403);
+const submitted = await post(`${root}/sync/recovery`, envelopeFor(proposal, unwanted), managerToken);
+assert.deepEqual(submitted.body.proposals?.map((p) => p.status), ["pending", "pending"], JSON.stringify(submitted.body));
+assert.equal(await db.worker.count({ where: { id: proposal.entityId } }), 0);
+step("a revoked manager can hand work over but not apply it");
+
+const asManager = await fetch(`${BASE}${root}/sync/recovery`, { headers: { authorization: `Bearer ${managerToken}` } });
+assert.equal(asManager.status, 403);
+step("a revoked manager cannot read the review list");
+
+const pending = (await get(`${root}/sync/recovery`)).body;
+const idOf = (op) => pending.find((item) => item.operation.operationId === op.operationId).id;
+const yes = await post(`${root}/sync/recovery/${idOf(proposal)}/accept`, {}, token);
+assert.equal(yes.body.reviewStatus, "accepted", JSON.stringify(yes.body));
+const row = await db.syncOwnerReviewRecovery.findUnique({ where: { id: idOf(proposal) } });
+assert.notEqual(row.originUserId, row.reviewerUserId);
+assert.equal((await db.worker.findUnique({ where: { id: proposal.entityId } })).createdByUserId, row.originUserId);
+step("the owner accepts, and both accounts are recorded");
+
+const no = await post(`${root}/sync/recovery/${idOf(unwanted)}/reject`, {}, token);
+assert.equal(no.body.reviewStatus, "rejected", JSON.stringify(no.body));
+const after = await post(`${root}/sync/recovery`, envelopeFor(proposal, unwanted), managerToken);
+assert.deepEqual(after.body.proposals.map((p) => p.status), ["accepted", "rejected"]);
+assert.equal((await get(`${root}/sync/recovery`)).body.length, 0);
+step("the device learns what the owner decided");
+await db.$disconnect();
