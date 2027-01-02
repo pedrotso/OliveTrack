@@ -63,6 +63,30 @@ export class SyncService {
     };
   }
 
+  /**
+   * `known: false` means nothing was stored, so sending the operation again is safe.
+   * Only the user who sent an operation can see its outcome.
+   */
+  async status(workspaceId: string, auth: AuthenticatedSessionContext, operationId: string) {
+    const stored = await this.prisma.syncOperationOutcome.findUnique({
+      where: { workspaceId_operationId: { workspaceId, operationId } },
+    });
+    if (!stored || stored.originUserId !== auth.user.id) {
+      return { operationId, known: false, outcome: null };
+    }
+    const outcome: SyncPushOperationOutcome = {
+      operationId,
+      entityType: stored.entityType as SyncPushOperationOutcome["entityType"],
+      entityId: stored.entityId,
+      outcomeStatus: stored.outcomeStatus,
+      resultRevision: stored.resultRevision,
+      errorCode: stored.errorCode,
+      errorMessage: null,
+      acceptedSnapshot: null,
+    };
+    return { operationId, known: true, outcome: await this.withAccepted({ workspaceId, auth }, outcome) };
+  }
+
   private async process(
     context: Context,
     operation: SyncPushOperation,
@@ -149,7 +173,7 @@ export class SyncService {
 
   /** On a conflict, sends the accepted value so the device can compare it with its proposal. */
   private async withAccepted(
-    context: Context,
+    context: Pick<Context, "workspaceId" | "auth">,
     outcome: SyncPushOperationOutcome,
   ): Promise<SyncPushOperationOutcome> {
     if (outcome.outcomeStatus !== "conflict" || outcome.entityType !== "worker") return outcome;

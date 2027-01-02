@@ -143,3 +143,23 @@ step("paging loses nothing");
 
 assert.equal((await pull("999999999")).requiresFullRefresh, true);
 step("an unknown cursor asks for a full refresh");
+
+const get = async (path) => {
+  const response = await fetch(BASE + path, { headers: { authorization: `Bearer ${token}` } });
+  return { status: response.status, body: await response.json() };
+};
+const statusUrl = (id) => url.replace("push", `operations/${id}`);
+
+const known = await get(statusUrl(first.operationId));
+assert.equal(known.body.outcome?.outcomeStatus, "accepted", JSON.stringify(known.body));
+assert.equal((await get(statusUrl(randomUUID()))).body.known, false);
+step("the status of an operation can be checked before resending");
+
+const envelope = { clientVersion: "2026.12.1", payloadVersion: "2026-11-v1", deviceId: "smoke", operations: [operation()] };
+assert.equal((await post(url, envelope, token)).body.outcomes[0].outcomeStatus, "accepted");
+step("the previous payload version is still accepted");
+
+const old = await post(url, { ...envelope, clientVersion: "2026.1.1", operations: [operation()] }, token);
+assert.equal(old.status, 400);
+assert.equal(old.body.code, "UNSUPPORTED_CLIENT_VERSION", JSON.stringify(old.body));
+step("an unsupported app version is refused");

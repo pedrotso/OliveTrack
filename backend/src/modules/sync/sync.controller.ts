@@ -6,6 +6,7 @@ import {
   HttpCode,
   Inject,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Req,
@@ -15,6 +16,7 @@ import { validateSyncPullQuery, validateSyncPushRequest } from "@app/shared";
 import { AuthGuard } from "../auth/auth.guards";
 import type { AuthenticatedRequest } from "../auth/auth.types";
 import { AccessPolicyGuard, RequireWorkspaceMember } from "../workspace/access-policy.guard";
+import { assertSupportedClient } from "./client-version";
 import { SyncPullService } from "./sync-pull.service";
 import { SyncService } from "./sync.service";
 
@@ -27,6 +29,16 @@ export class SyncController {
     @Inject(SyncPullService) private readonly pullService: SyncPullService,
   ) {}
 
+  /** Asked after a timeout, before sending the operation again. */
+  @Get("operations/:operationId")
+  status(
+    @Param("workspaceId") workspaceId: string,
+    @Param("operationId", ParseUUIDPipe) operationId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.service.status(workspaceId.toLowerCase(), req.auth, operationId.toLowerCase());
+  }
+
   @Get("pull")
   pull(
     @Param("workspaceId") workspaceId: string,
@@ -35,6 +47,7 @@ export class SyncController {
   ) {
     const parsed = validateSyncPullQuery(query);
     if (!parsed.ok) throw new BadRequestException(parsed.error);
+    assertSupportedClient(parsed.data.clientVersion);
     return this.pullService.pull(workspaceId.toLowerCase(), req.auth, parsed.data);
   }
 
@@ -47,6 +60,7 @@ export class SyncController {
   ) {
     const parsed = validateSyncPushRequest(body);
     if (!parsed.ok) throw new BadRequestException(parsed.error);
+    assertSupportedClient(parsed.data.clientVersion);
     return this.service.push(workspaceId.toLowerCase(), req.auth, parsed.data);
   }
 }
