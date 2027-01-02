@@ -467,6 +467,9 @@ test(
         await prisma.workspaceMembership.deleteMany({
           where: { workspaceId: { in: workspaceIds } },
         });
+        await prisma.syncChangeFeed.deleteMany({
+          where: { workspaceId: { in: workspaceIds } },
+        });
         await prisma.workspace.deleteMany({
           where: { id: { in: workspaceIds } },
         });

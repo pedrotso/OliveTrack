@@ -10,7 +10,7 @@ import {
   type P5WorkerCreate,
   type P5WorkerUpdate,
 } from "@app/shared";
-import type { Worker } from "@prisma/client";
+import type { Prisma, Worker } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { AuthenticatedSessionContext } from "../auth/auth.types";
 import { parseBody } from "../auth/auth.validation";
@@ -57,29 +57,55 @@ export class WorkerService {
     auth: AuthenticatedSessionContext,
     input: P5WorkerCreate,
   ) {
-    const access = await this.authorize(auth, workspaceId, "worker.create");
-    const worker = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.worker.create({
-        data: {
-          workspaceId,
-          createdByUserId: auth.user.id,
-          ...input,
-        },
-      });
-
-      if (access.workspaceRole === "manager") {
-        await tx.workerAvailability.create({
-          data: {
-            workspaceId,
-            membershipId: access.membershipId,
-            workerId: created.id,
-          },
-        });
-      }
-
-      return created;
-    });
+    const access = await this.authorizeCreate(auth, workspaceId);
+    const worker = await this.prisma.$transaction((tx) =>
+      this.createWithin(tx, access, auth.user.id, input),
+    );
     return this.toResponse(worker);
+  }
+
+  authorizeConsult(auth: AuthenticatedSessionContext, workspaceId: string) {
+    return this.authorize(auth, workspaceId, "worker.consult");
+  }
+
+  /** The workers among these ids that the caller may see. */
+  async findSnapshots(access: WorkspaceAccessContext, ids: string[]) {
+    const rows = await this.prisma.worker.findMany({
+      where: {
+        workspaceId: access.workspaceId,
+        id: { in: ids },
+        ...(access.workspaceRole === "manager"
+          ? { availability: { some: { membershipId: access.membershipId } } }
+          : {}),
+      },
+    });
+    return rows.map((row) => this.toResponse(row));
+  }
+
+  authorizeCreate(auth: AuthenticatedSessionContext, workspaceId: string) {
+    return this.authorize(auth, workspaceId, "worker.create");
+  }
+
+  /** Writes a worker inside the caller's transaction. The caller must call authorizeCreate first. */
+  async createWithin(
+    tx: Prisma.TransactionClient,
+    access: WorkspaceAccessContext,
+    userId: string,
+    input: P5WorkerCreate,
+    id?: string,
+  ) {
+    const { workspaceId } = access;
+    const created = await tx.worker.create({
+      data: { ...input, ...(id ? { id } : {}), workspaceId, createdByUserId: userId },
+    });
+
+    if (access.workspaceRole === "manager") {
+      await tx.workerAvailability.create({
+        data: { workspaceId, membershipId: access.membershipId, workerId: created.id },
+      });
+    }
+
+    return created;
   }
 
   async update(
@@ -88,8 +114,32 @@ export class WorkerService {
     auth: AuthenticatedSessionContext,
     input: P5WorkerUpdate,
   ) {
-    const access = await this.authorize(auth, workspaceId, "worker.update");
-    const worker = await this.findAccessibleWorker(workspaceId, workerId, access);
+    const access = await this.authorizeUpdate(auth, workspaceId);
+    const updated = await this.prisma.$transaction((tx) =>
+      this.updateWithin(tx, access, workerId, input),
+    );
+    return this.toResponse(updated);
+  }
+
+  authorizeUpdate(auth: AuthenticatedSessionContext, workspaceId: string) {
+    return this.authorize(auth, workspaceId, "worker.update");
+  }
+
+  /** The worker as the caller may see it, or null. */
+  async findSnapshot(access: WorkspaceAccessContext, workerId: string) {
+    const worker = await this.findAccessibleWorker(access.workspaceId, workerId, access);
+    return worker ? this.toResponse(worker) : null;
+  }
+
+  /** Updates a worker inside the caller's transaction. The caller must call authorizeUpdate first. */
+  async updateWithin(
+    tx: Prisma.TransactionClient,
+    access: WorkspaceAccessContext,
+    workerId: string,
+    input: P5WorkerUpdate,
+  ) {
+    const { workspaceId } = access;
+    const worker = await this.findAccessibleWorker(workspaceId, workerId, access, tx);
     if (!worker) {
       throw new NotFoundException("Worker not found.");
     }
@@ -112,7 +162,8 @@ export class WorkerService {
       ...changes,
     });
 
-    const changed = await this.prisma.worker.updateMany({
+    // The revision in the condition makes a concurrent edit fail instead of being overwritten.
+    const changed = await tx.worker.updateMany({
       where: { workspaceId, id: workerId, revision: baseRevision },
       data: { ...checked, revision: { increment: 1 } },
     });
@@ -120,11 +171,11 @@ export class WorkerService {
       throw new ConflictException("Worker revision is out of date.");
     }
 
-    const updated = await this.findAccessibleWorker(workspaceId, workerId, access);
+    const updated = await this.findAccessibleWorker(workspaceId, workerId, access, tx);
     if (!updated) {
       throw new NotFoundException("Worker not found.");
     }
-    return this.toResponse(updated);
+    return updated;
   }
 
   async archive(
@@ -194,13 +245,14 @@ export class WorkerService {
     workspaceId: string,
     workerId: string,
     access: WorkspaceAccessContext,
+    db: Prisma.TransactionClient = this.prisma,
   ) {
     if (access.workspaceRole === "owner") {
-      return this.prisma.worker.findUnique({
+      return db.worker.findUnique({
         where: { workspaceId_id: { workspaceId, id: workerId } },
       });
     }
-    return this.prisma.worker.findFirst({
+    return db.worker.findFirst({
       where: {
         workspaceId,
         id: workerId,

@@ -206,6 +206,18 @@ export class CampaignService {
     auth: AuthenticatedSessionContext,
     input: P5CampaignStart,
   ) {
+    const write = await this.prepareStart(workspaceId, campaignId, auth, input);
+    await write(this.prisma);
+    return this.toResponse(await this.requireCampaign(workspaceId, campaignId));
+  }
+
+  /** Checks permissions and lifecycle, and returns the write. It resolves to the new revision. */
+  async prepareStart(
+    workspaceId: string,
+    campaignId: string,
+    auth: AuthenticatedSessionContext,
+    input: P5CampaignStart,
+  ) {
     const campaign = await this.requireCampaign(workspaceId, campaignId);
     await this.authorizeProperties(
       auth,
@@ -215,24 +227,26 @@ export class CampaignService {
     );
     this.assertLifecycleTransition(campaign, "planned");
 
-    const changed = await this.prisma.harvestCampaign.updateMany({
-      where: {
-        workspaceId,
-        id: campaignId,
-        revision: input.baseRevision,
-        lifecycleStatus: "planned",
-        archivedAt: null,
-      },
-      data: {
-        lifecycleStatus: "in_progress",
-        actualStartDate: this.toDate(input.actualStartDate),
-        revision: { increment: 1 },
-      },
-    });
-    if (changed.count !== 1) {
-      throw new ConflictException("Campaign revision or lifecycle is out of date.");
-    }
-    return this.toResponse(await this.requireCampaign(workspaceId, campaignId));
+    return async (db: Prisma.TransactionClient) => {
+      const changed = await db.harvestCampaign.updateMany({
+        where: {
+          workspaceId,
+          id: campaignId,
+          revision: input.baseRevision,
+          lifecycleStatus: "planned",
+          archivedAt: null,
+        },
+        data: {
+          lifecycleStatus: "in_progress",
+          actualStartDate: this.toDate(input.actualStartDate),
+          revision: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1) {
+        throw new ConflictException("Campaign revision or lifecycle is out of date.");
+      }
+      return input.baseRevision + 1;
+    };
   }
 
   async close(

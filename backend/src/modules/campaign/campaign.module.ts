@@ -9,5 +9,6 @@ import { CampaignService } from "./campaign.service";
   imports: [PrismaModule, AuthModule, WorkspaceModule],
   controllers: [CampaignController],
   providers: [CampaignService],
+  exports: [CampaignService],
 })
 export class CampaignModule {}

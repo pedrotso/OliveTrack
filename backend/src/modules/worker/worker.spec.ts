@@ -76,7 +76,7 @@ function createService({
   transaction?: (callback: (tx: object) => Promise<unknown>) => Promise<unknown>;
 } = {}) {
   const tx = {
-    worker: { create },
+    worker: { create, findFirst, findUnique, updateMany },
     workerAvailability: { create: vi.fn().mockResolvedValue({}) },
   };
   const prisma = {
