@@ -64,6 +64,24 @@ export class WorkerService {
     return this.toResponse(worker);
   }
 
+  authorizeConsult(auth: AuthenticatedSessionContext, workspaceId: string) {
+    return this.authorize(auth, workspaceId, "worker.consult");
+  }
+
+  /** The workers among these ids that the caller may see. */
+  async findSnapshots(access: WorkspaceAccessContext, ids: string[]) {
+    const rows = await this.prisma.worker.findMany({
+      where: {
+        workspaceId: access.workspaceId,
+        id: { in: ids },
+        ...(access.workspaceRole === "manager"
+          ? { availability: { some: { membershipId: access.membershipId } } }
+          : {}),
+      },
+    });
+    return rows.map((row) => this.toResponse(row));
+  }
+
   authorizeCreate(auth: AuthenticatedSessionContext, workspaceId: string) {
     return this.authorize(auth, workspaceId, "worker.create");
   }

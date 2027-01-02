@@ -105,3 +105,41 @@ step("unknown fields are rejected");
 const [invalid] = await push(operation({ payload: { ...worker, fullName: "" } }));
 assert.equal(invalid.errorCode, "INVALID_PAYLOAD", JSON.stringify(invalid));
 step("invalid data is rejected");
+
+const pull = async (sinceCursor, limit = 500) => {
+  const query = new URLSearchParams({
+    sinceCursor, limit, clientVersion: "2026.12.1", payloadVersion: "2026-12-v1", deviceId: "smoke",
+  });
+  const response = await fetch(`${BASE}${url.replace("push", "pull")}?${query}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  return response.json();
+};
+
+const all = await pull("0");
+const seen = all.changes.find((change) => change.entityId === target.entityId);
+assert.equal(seen.snapshot.notes, "first edit");
+step("pull returns accepted workers");
+
+assert.deepEqual((await pull(all.nextCursor)).changes, []);
+step("nothing new after the cursor");
+
+await push(edit(target.entityId, 2, { notes: "third edit" }));
+const next = await pull(all.nextCursor);
+assert.deepEqual(next.changes.map((change) => change.snapshot.notes), ["third edit"]);
+step("only later changes are returned");
+
+let cursor = "0";
+const ids = new Set();
+for (;;) {
+  const page = await pull(cursor, 2);
+  page.changes.forEach((change) => ids.add(change.entityId));
+  if (page.nextCursor === cursor) break;
+  cursor = page.nextCursor;
+}
+assert.equal(ids.size, all.changes.length);
+step("paging loses nothing");
+
+assert.equal((await pull("999999999")).requiresFullRefresh, true);
+step("an unknown cursor asks for a full refresh");
